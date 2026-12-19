@@ -54,7 +54,11 @@ public final class Store {
     public boolean removeSearchHistory(String term){JSONArray old=array("searches"),next=new JSONArray();boolean removed=false;for(int n=0;n<old.length();n++){String value=old.optString(n);if(!removed&&value.equals(term)){removed=true;continue;}next.put(value);}if(removed)put("searches",next);return removed;}
     /** 清空搜索历史 */
     public void clearSearchHistory(){put("searches",new JSONArray());}
-    public static String itemKey(Catalog.Item item){return item.url.isEmpty()?item.source+":"+item.vodId:item.url;}
+    public static String itemKey(Catalog.Item item){
+        if(item.live)return item.url;
+        if(!item.source.isEmpty()&&!item.vodId.isEmpty())return item.source+":"+item.vodId;
+        return item.url.isEmpty()?item.source+":"+item.vodId:item.url;
+    }
     public long position(String url){return prefs.getLong("position:"+url,0);}
     public JSONObject exportPositions(){JSONObject out=new JSONObject();for(Catalog.Item item:items("history"))try{if(!item.url.isEmpty())out.put(item.url,position(item.url));}catch(Exception ignored){}return out;}
     public void importPositions(JSONObject data){if(data==null)return;SharedPreferences.Editor editor=prefs.edit();for(Iterator<String> keys=data.keys();keys.hasNext();){String url=keys.next();if(Catalog.httpUrl(url,null)!=null)editor.putLong("position:"+url,Math.max(0,data.optLong(url)));}editor.apply();}

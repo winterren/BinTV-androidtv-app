@@ -11,6 +11,7 @@ import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 import org.json.*;
+import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
@@ -19,17 +20,20 @@ import java.util.concurrent.*;
  * 影片详情页 —— BT 暗夜影院紧凑大屏布局：
  *   - 顶栏极简返回/回首页 + 右上角实时时钟（无厚重占行栏）
  *   - 上半区：海报 + 片名/元数据徽章 + 两行内联简介 + 操作按钮同屏排布，零浪费空间
- *   - 中间条：片源与线路紧凑内联切换条
- *   - 下半区：打开无需下滑即可直见选集网格（1080p TV 首屏露出 24~32 集）
+ *   - 自动从 CMS 补齐历史/收藏条目缺失的简介、年份、分类与剧集 ID
+ *   - 主按钮精准展示续播集数与进度（如「继续观看 · 第 3 集 12:34」），从播放页返回时自动刷新
+ *   - 下半区：打开无需下滑即可直见片源、线路与选集网格（1080p TV 首屏露出 24 集）
  */
 @androidx.media3.common.util.UnstableApi
 public final class DetailActivity extends Activity {
     private final ExecutorService worker = Executors.newFixedThreadPool(3);
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private Catalog.Item item;
-    private LinearLayout body, episodeBox, sourceRow;
-    private TextView state, sourceLine, clockView;
-    private Button playBtn, favoriteBtn;
+    private String hintEpisodeUrl = "", hintEpisodeTitle = "";
+    private LinearLayout body, episodeBox, episodesGrid, sourceRow, titleMetaRow, actionsRow;
+    private TextView state, titleView, sourceLine, synopsisView, clockView;
+    private ImageView posterView;
+    private Button playBtn, favoriteBtn, summaryBtn;
     private ScrollView scroll;
     private int savedScroll;
     private final List<Catalog.Item> choices = new ArrayList<>();
@@ -38,6 +42,8 @@ public final class DetailActivity extends Activity {
     private List<Catalog.Item> selected = new ArrayList<>();
     private int resumeIndex = 0;
     private int generation = 0;
+    private String fullSummary = "";
+    private int lastEpisodeLimit = 80;
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
@@ -59,6 +65,11 @@ public final class DetailActivity extends Activity {
             finish();
             return;
         }
+        String hUrl = getIntent().getStringExtra("hintEpisodeUrl");
+        String hTitle = getIntent().getStringExtra("hintEpisodeTitle");
+        if (hUrl != null) hintEpisodeUrl = hUrl;
+        if (hTitle != null) hintEpisodeTitle = hTitle;
+
         try {
             JSONArray array = new JSONArray(getIntent().getStringExtra("choices"));
             for (int n = 0; n < array.length(); n++)
@@ -66,11 +77,13 @@ public final class DetailActivity extends Activity {
         } catch (Exception ignored) {}
         active = match(item);
         if (active >= 0) item = choices.get(active);
+        item.title = Catalog.seriesTitle(item);
+        item.url = "";
 
         LinearLayout root = Ui.column(this);
         Ui.inset(this, root);
 
-        // ---- 极简顶栏（返回 + 回首页 + 右侧实时时钟，不占多余纵向高度） ----
+        // ---- 极简顶栏（返回 + 回首页 + 右侧实时时钟） ----
         LinearLayout top = Ui.row(this);
         top.setPadding(Ui.dp(this, tv ? 28 : 12), Ui.dp(this, tv ? 10 : 8), Ui.dp(this, tv ? 28 : 12), Ui.dp(this, 4));
         top.addView(Ui.icon(this, "back", "返回上一页", this::finish));
@@ -109,16 +122,11 @@ public final class DetailActivity extends Activity {
     private int match(Catalog.Item target) {
         for (int n = 0; n < choices.size(); n++) {
             Catalog.Item c = choices.get(n);
-            if (c.source.equals(target.source) && c.vodId.equals(target.vodId)) return n;
+            if (c.source.equals(target.source) && !target.vodId.isEmpty() && c.vodId.equals(target.vodId)) return n;
         }
         return -1;
     }
 
-    /**
-     * 紧凑影院头区（BT 风格）：
-     *   左侧 118×168 海报（无封面自动莫兰迪首字） + 右侧全宽标题/徽章/两行简介/操作按钮
-     *   高度仅 ~184dp，为下方片源和选集留出充裕的首屏空间。
-     */
     private void renderHero(Catalog.Item film) {
         boolean tv = Ui.tv(this);
         LinearLayout hero = Ui.row(this);
@@ -129,7 +137,7 @@ public final class DetailActivity extends Activity {
         hero.setBackground(heroBg);
         hero.setPadding(Ui.dp(this, tv ? 16 : 12), Ui.dp(this, tv ? 14 : 12), Ui.dp(this, tv ? 18 : 12), Ui.dp(this, tv ? 14 : 12));
 
-        // 海报（带莫兰迪占位底与评分角标）
+        // 海报（带莫兰迪占位底）
         FrameLayout art = new FrameLayout(this);
         Ui.clipRound(art, 9);
         LinearLayout placeholderBox = Ui.column(this);
@@ -149,10 +157,10 @@ public final class DetailActivity extends Activity {
         art.addView(placeholderBox, new FrameLayout.LayoutParams(-1, -1));
         Ui.bindMorandiPlaceholder(this, art, placeholderBox, film);
 
-        ImageView poster = new ImageView(this);
-        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        art.addView(poster, new FrameLayout.LayoutParams(-1, -1));
-        Images.load(this, film.poster, poster);
+        posterView = new ImageView(this);
+        posterView.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.addView(posterView, new FrameLayout.LayoutParams(-1, -1));
+        Images.load(this, film.poster, posterView);
 
         if (hasValidRating(film.rating)) {
             TextView badge = Ui.label(this, film.rating, 11, Ui.RATING);
@@ -167,83 +175,143 @@ public final class DetailActivity extends Activity {
         int ph = tv ? 164 : 138;
         hero.addView(art, new LinearLayout.LayoutParams(Ui.dp(this, pw), Ui.dp(this, ph)));
 
-        // 右侧信息区：充分利用全宽，彻底告别空旷松散
+        // 右侧信息区
         LinearLayout right = Ui.column(this);
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -2, 1);
         rightLp.setMargins(Ui.dp(this, tv ? 20 : 12), 0, 0, 0);
 
-        // 第 1 行：片名 + 紧凑元数据胶囊（同排呈现）
+        // 第 1 行：片名 + 紧凑元数据胶囊（可随 CMS 详情回填刷新）
         LinearLayout titleRow = Ui.row(this);
-        TextView title = Ui.label(this, film.title, tv ? 22 : 19, Ui.TEXT);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
-        titleRow.addView(title, new LinearLayout.LayoutParams(-2, -2));
-        if (hasValidRating(film.rating)) {
-            TextView rPill = Ui.label(this, "★ " + film.rating, 12, Ui.RATING);
-            rPill.setTypeface(null, Typeface.BOLD);
-            rPill.setBackground(Ui.rounded(this, 0x26F5C451, 0, 0, 6));
-            rPill.setPadding(Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2));
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-            rp.setMargins(Ui.dp(this, 10), 0, 0, 0);
-            titleRow.addView(rPill, rp);
-        }
-        if (!film.year.isEmpty()) titleRow.addView(metaPill(film.year));
-        if (!film.category.isEmpty()) titleRow.addView(metaPill(film.category));
+        titleView = Ui.label(this, film.title, tv ? 22 : 19, Ui.TEXT);
+        titleView.setTypeface(null, Typeface.BOLD);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(titleView, new LinearLayout.LayoutParams(-2, -2));
+        titleMetaRow = Ui.row(this);
+        titleRow.addView(titleMetaRow);
         right.addView(titleRow);
         right.addView(Ui.gap(this, 5));
 
         // 第 2 行：当前源与更新状态
-        String subMeta = film.sourceName + (film.remarks.isEmpty() ? "" : "  ·  " + film.remarks);
-        sourceLine = Ui.label(this, subMeta, 12, Ui.ACCENT_LIGHT);
+        sourceLine = Ui.label(this, "", 12, Ui.ACCENT_LIGHT);
         sourceLine.setSingleLine(true);
         sourceLine.setEllipsize(TextUtils.TruncateAt.END);
         right.addView(sourceLine);
         right.addView(Ui.gap(this, 7));
 
-        // 第 3 行：两行内联简介（不再单开巨大面板把选集挤出首屏）
-        final String cleanSummary = film.summary == null ? "" : Html.fromHtml(film.summary).toString().replaceAll("\\s+", " ").trim();
-        TextView synopsis = Ui.label(this,
-                cleanSummary.isEmpty() ? "暂无剧情简介，可点击下方按钮立即开始播放。" : cleanSummary,
-                13, Ui.MUTED);
-        synopsis.setMaxLines(2);
-        synopsis.setEllipsize(TextUtils.TruncateAt.END);
-        synopsis.setLineSpacing(Ui.dp(this, 3), 1);
-        right.addView(synopsis, new LinearLayout.LayoutParams(-1, -2));
+        // 第 3 行：两行内联简介
+        synopsisView = Ui.label(this, "", 13, Ui.MUTED);
+        synopsisView.setMaxLines(2);
+        synopsisView.setEllipsize(TextUtils.TruncateAt.END);
+        synopsisView.setLineSpacing(Ui.dp(this, 3), 1);
+        right.addView(synopsisView, new LinearLayout.LayoutParams(-1, -2));
         right.addView(Ui.gap(this, 12));
 
-        // 第 4 行：主操作按钮条（单焦点高亮，无双绿干扰）
-        LinearLayout actions = Ui.row(this);
+        // 第 4 行：主操作按钮条（单焦点高亮）
+        actionsRow = Ui.row(this);
         playBtn = Ui.actionPrimary(this, "play", "立即播放", () -> {
             if (selected.isEmpty()) Ui.toast(this, "剧集正在加载，请稍候");
             else play(resumeIndex);
         });
-        actions.addView(playBtn);
+        actionsRow.addView(playBtn);
 
-        favoriteBtn = Ui.outlineIcon(this, "star", store.favorite(item) ? "已收藏" : "加入收藏", () -> {});
-        favoriteBtn.setOnClickListener(v -> {
-            store.toggleFavorite(item);
-            favoriteBtn.setText(store.favorite(item) ? "已收藏" : "加入收藏");
-            Ui.toast(this, store.favorite(item) ? "已加入收藏" : "已取消收藏");
-        });
-        actions.addView(favoriteBtn);
+        favoriteBtn = Ui.outlineIcon(this, "star", isFavorited() ? "已收藏" : "加入收藏", () -> {});
+        favoriteBtn.setOnClickListener(v -> toggleFavorite());
+        actionsRow.addView(favoriteBtn);
 
-        if (!cleanSummary.isEmpty()) {
-            Button moreSummary = Ui.outline(this, "完整简介", () -> showFullSummary(film.title, cleanSummary));
-            actions.addView(moreSummary);
+        summaryBtn = Ui.outline(this, "完整简介", () -> showFullSummary(item.title, fullSummary));
+        actionsRow.addView(summaryBtn);
+
+        if (choices.size() <= 1) {
+            actionsRow.addView(Ui.outline(this, "换源搜索", this::searchOtherSources));
         }
-        right.addView(actions);
+        right.addView(actionsRow);
 
         hero.addView(right, rightLp);
         body.addView(hero, new LinearLayout.LayoutParams(-1, -2));
         body.addView(Ui.gap(this, 12));
 
+        updateHeroMeta(film);
         if (tv) playBtn.post(() -> { if (!isFinishing() && !isDestroyed()) playBtn.requestFocus(); });
+    }
+
+    /** 刷新头区元数据（打开历史/收藏条目后，CMS 返回完整详情即可实时补齐简介、年份、分类与封面） */
+    private void updateHeroMeta(Catalog.Item film) {
+        if (titleView != null && !film.title.isEmpty()) titleView.setText(film.title);
+        if (titleMetaRow != null) {
+            titleMetaRow.removeAllViews();
+            if (hasValidRating(film.rating)) {
+                TextView rPill = Ui.label(this, "★ " + film.rating, 12, Ui.RATING);
+                rPill.setTypeface(null, Typeface.BOLD);
+                rPill.setBackground(Ui.rounded(this, 0x26F5C451, 0, 0, 6));
+                rPill.setPadding(Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2));
+                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
+                rp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+                titleMetaRow.addView(rPill, rp);
+            }
+            if (!film.year.isEmpty()) titleMetaRow.addView(metaPill(film.year));
+            if (!film.category.isEmpty()) titleMetaRow.addView(metaPill(film.category));
+        }
+        if (sourceLine != null) {
+            String subMeta = film.sourceName + (film.remarks.isEmpty() ? "" : "  ·  " + film.remarks);
+            sourceLine.setText(subMeta);
+        }
+        fullSummary = film.summary == null ? "" : Html.fromHtml(film.summary).toString().replaceAll("\\s+", " ").trim();
+        if (synopsisView != null) {
+            synopsisView.setText(fullSummary.isEmpty() ? "正在获取影片简介与剧集…" : fullSummary);
+        }
+        if (summaryBtn != null) {
+            summaryBtn.setVisibility(fullSummary.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        if (posterView != null && !film.poster.isEmpty()) {
+            Images.load(this, film.poster, posterView);
+        }
+        if (favoriteBtn != null) {
+            favoriteBtn.setText(isFavorited() ? "已收藏" : "加入收藏");
+        }
+    }
+
+    private boolean isFavorited() {
+        if (store.favorite(item)) return true;
+        if (!hintEpisodeUrl.isEmpty()) {
+            Catalog.Item probe = Catalog.Item.from(item.json());
+            probe.url = hintEpisodeUrl;
+            probe.vodId = "";
+            return store.favorite(probe);
+        }
+        return false;
+    }
+
+    private void toggleFavorite() {
+        // 兼容清理旧版按剧集 URL 保存的收藏条目，统一按剧集级 source:vodId 存储
+        if (!hintEpisodeUrl.isEmpty()) {
+            Catalog.Item legacy = Catalog.Item.from(item.json());
+            legacy.url = hintEpisodeUrl;
+            legacy.vodId = "";
+            if (store.favorite(legacy) && !store.favorite(item)) {
+                store.toggleFavorite(legacy);
+                favoriteBtn.setText("加入收藏");
+                Ui.toast(this, "已取消收藏");
+                return;
+            }
+        }
+        store.toggleFavorite(item);
+        boolean fav = store.favorite(item);
+        favoriteBtn.setText(fav ? "已收藏" : "加入收藏");
+        Ui.toast(this, fav ? "已加入收藏" : "已取消收藏");
     }
 
     private static boolean hasValidRating(String r) {
         if (r == null || r.trim().isEmpty()) return false;
         try { return Float.parseFloat(r.trim()) > 0.05f; } catch (Exception e) { return false; }
+    }
+
+    private static String formatPos(long ms) {
+        if (ms <= 0) return "";
+        long sec = ms / 1000;
+        long h = sec / 3600, m = (sec % 3600) / 60, s = sec % 60;
+        if (h > 0) return String.format(Locale.US, "%d:%02d:%02d", h, m, s);
+        return String.format(Locale.US, "%02d:%02d", m, s);
     }
 
     private TextView metaPill(String text) {
@@ -266,7 +334,6 @@ public final class DetailActivity extends Activity {
         UiDialog.custom(this, title + " · 简介", sv, null, null);
     }
 
-    /** 紧凑内联片源切换条（单行 38dp，不再单独套厚重卡片） */
     private void renderSources() {
         LinearLayout bar = Ui.row(this);
         TextView lbl = Ui.label(this, "片源 (" + choices.size() + ")", 13, Ui.MUTED);
@@ -296,9 +363,10 @@ public final class DetailActivity extends Activity {
     private void select(int index) {
         if (index < 0 || index >= choices.size() || index == active) return;
         active = index;
-        item = choices.get(index);
-        if (sourceLine != null) sourceLine.setText(item.sourceName + (item.remarks.isEmpty() ? "" : "  ·  " + item.remarks));
-        if (favoriteBtn != null) favoriteBtn.setText(store.favorite(item) ? "已收藏" : "加入收藏");
+        item = Catalog.Item.from(choices.get(index).json());
+        item.title = Catalog.seriesTitle(item);
+        item.url = "";
+        updateHeroMeta(item);
         if (sourceRow != null) {
             for (int n = 0; n < sourceRow.getChildCount(); n++)
                 if (sourceRow.getChildAt(n) instanceof Button) ((Button) sourceRow.getChildAt(n)).setSelected(n == active);
@@ -310,6 +378,7 @@ public final class DetailActivity extends Activity {
         final int token = ++generation;
         final Catalog.Item target = item;
         episodeBox.removeAllViews();
+        episodesGrid = null;
         selected = new ArrayList<>();
         resumeIndex = 0;
         if (playBtn != null) playBtn.setText("立即播放");
@@ -317,13 +386,44 @@ public final class DetailActivity extends Activity {
         state.setTextColor(Ui.MUTED);
         worker.execute(() -> {
             try {
-                String json = Net.get(MainActivity.cmsUrl(target.source, "videolist", "ids", target.vodId));
+                String id = target.vodId;
+                if (id.isEmpty()) {
+                    List<Catalog.Item> found = Catalog.search(
+                            Net.get(MainActivity.cmsUrl(target.source, "videolist", "wd", target.title)),
+                            target.source, target.sourceName);
+                    if (found.isEmpty()) throw new IOException("当前片源未找到「" + target.title + "」");
+                    Catalog.Item best = found.get(0);
+                    for (Catalog.Item cand : found) {
+                        if (Catalog.titleKey(cand.title).equals(Catalog.titleKey(target.title))) { best = cand; break; }
+                    }
+                    id = best.vodId;
+                }
+                final String resolvedId = id;
+                String json = Net.get(MainActivity.cmsUrl(target.source, "videolist", "ids", resolvedId));
                 LinkedHashMap<String, List<Catalog.Item>> routes = Catalog.episodes(json, target.source, target.sourceName);
+                List<Catalog.Item> metaList = null;
+                try { metaList = Catalog.search(json, target.source, target.sourceName); } catch (Exception ignored) {}
+                final Catalog.Item hydrated = (metaList != null && !metaList.isEmpty()) ? metaList.get(0) : null;
+
                 runOnUiThread(() -> {
                     if (token != generation || isFinishing() || isDestroyed()) return;
+                    if (item.vodId.isEmpty() && !resolvedId.isEmpty()) item.vodId = resolvedId;
+                    if (hydrated != null) {
+                        if (!hydrated.title.isEmpty()) item.title = hydrated.title;
+                        if (item.poster.isEmpty() && !hydrated.poster.isEmpty()) item.poster = hydrated.poster;
+                        if (item.summary.isEmpty() && !hydrated.summary.isEmpty()) item.summary = hydrated.summary;
+                        if (item.year.isEmpty() && !hydrated.year.isEmpty()) item.year = hydrated.year;
+                        if (item.category.isEmpty() && !hydrated.category.isEmpty()) item.category = hydrated.category;
+                        if (!hasValidRating(item.rating) && hasValidRating(hydrated.rating)) item.rating = hydrated.rating;
+                        if (!hydrated.remarks.isEmpty()) item.remarks = hydrated.remarks;
+                        updateHeroMeta(item);
+                    } else if (fullSummary.isEmpty() && synopsisView != null) {
+                        synopsisView.setText("暂无剧情简介，可点击下方按钮立即开始播放。");
+                    }
+
                     String[] names = routes.keySet().toArray(new String[0]);
                     if (names.length > 0) selected = routes.get(names[0]);
-                    final LinearLayout episodes = Ui.column(this);
+                    episodesGrid = Ui.column(this);
 
                     if (names.length > 1) {
                         LinearLayout routeBar = Ui.row(this);
@@ -341,7 +441,7 @@ public final class DetailActivity extends Activity {
                                 for (int k = 0; k < pickerRow.getChildCount(); k++)
                                     if (pickerRow.getChildAt(k) instanceof Button) ((Button) pickerRow.getChildAt(k)).setSelected(k == index);
                                 selected = routes.get(names[index]);
-                                renderEpisodes(episodes, 80);
+                                renderEpisodes(episodesGrid, 80);
                             }));
                         }
                         HorizontalScrollView picker = new HorizontalScrollView(this);
@@ -351,14 +451,26 @@ public final class DetailActivity extends Activity {
                         episodeBox.addView(routeBar);
                         episodeBox.addView(Ui.gap(this, 8));
                     }
-                    episodeBox.addView(episodes);
-                    renderEpisodes(episodes, 80);
+                    episodeBox.addView(episodesGrid);
+                    renderEpisodes(episodesGrid, 80);
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     if (token != generation || isFinishing() || isDestroyed()) return;
+                    if (fullSummary.isEmpty() && synopsisView != null) synopsisView.setText("暂未获取到剧情简介。");
                     state.setText("暂未获取到可播放线路：" + e.getMessage());
-                    episodeBox.addView(Ui.outline(this, "重新加载", this::load));
+                    LinearLayout retryRow = Ui.row(this);
+                    retryRow.addView(Ui.outline(this, "重新加载", this::load));
+                    if (!hintEpisodeUrl.isEmpty()) {
+                        retryRow.addView(Ui.outline(this, "直接播放上次记录", () -> {
+                            Catalog.Item direct = Catalog.Item.from(item.json());
+                            direct.url = hintEpisodeUrl;
+                            if (!hintEpisodeTitle.isEmpty()) direct.title = item.title + " · " + hintEpisodeTitle;
+                            Playback.open(this, Collections.singletonList(direct), 0);
+                        }));
+                    }
+                    retryRow.addView(Ui.outline(this, "换源搜索", this::searchOtherSources));
+                    episodeBox.addView(retryRow);
                 });
             }
         });
@@ -377,6 +489,8 @@ public final class DetailActivity extends Activity {
     }
 
     private void renderEpisodes(LinearLayout episodes, int limit) {
+        if (episodes == null) return;
+        lastEpisodeLimit = limit;
         int keep = scroll != null ? scroll.getScrollY() : 0;
         episodes.removeAllViews();
         if (selected.isEmpty()) {
@@ -384,23 +498,69 @@ public final class DetailActivity extends Activity {
             return;
         }
 
-        // 查找历史续播集并直接同步到顶部主按钮（「继续观看 · 第N集」），避免下方重复主按钮浪费空间
-        int resumeAt = 0;
-        boolean resumed = false, matched = false;
+        // 查找历史观看记录（按最近播放优先）与传入的提示剧集，精确展示续播集数与分钟秒数
+        int resumeAt = -1;
+        long savedPos = 0;
+        boolean hasHistory = false;
         outer:
         for (Catalog.Item recent : store.items("history")) {
             for (int n = 0; n < selected.size(); n++) {
                 if (selected.get(n).url.equals(recent.url)) {
-                    if (!matched) { resumeAt = n; matched = true; }
-                    if (store.position(recent.url) > 0) { resumeAt = n; resumed = true; break outer; }
+                    resumeAt = n;
+                    savedPos = store.position(recent.url);
+                    hasHistory = true;
+                    break outer;
                 }
             }
         }
-        resumeIndex = resumeAt;
-        if (playBtn != null) {
-            playBtn.setText(resumed ? ("继续观看 · 第 " + (resumeAt + 1) + " 集") : "立即播放");
+        if (resumeAt < 0 && !hintEpisodeUrl.isEmpty()) {
+            for (int n = 0; n < selected.size(); n++) {
+                if (selected.get(n).url.equals(hintEpisodeUrl)) {
+                    resumeAt = n;
+                    savedPos = store.position(hintEpisodeUrl);
+                    hasHistory = true;
+                    break;
+                }
+            }
         }
-        state.setText("选集 · 共 " + selected.size() + " 集" + (resumed ? ("（上次看到第 " + (resumeAt + 1) + " 集）") : ""));
+        if (resumeAt < 0 && !hintEpisodeTitle.isEmpty()) {
+            for (int n = 0; n < selected.size(); n++) {
+                if (Catalog.episodeTitle(selected.get(n)).equals(hintEpisodeTitle)) {
+                    resumeAt = n;
+                    savedPos = store.position(selected.get(n).url);
+                    hasHistory = true;
+                    break;
+                }
+            }
+        }
+        if (resumeAt < 0) resumeAt = 0;
+        resumeIndex = resumeAt;
+
+        String epLabel = Catalog.episodeTitle(selected.get(resumeAt));
+        if (epLabel.isEmpty()) epLabel = "第 " + (resumeAt + 1) + " 集";
+        String posLabel = formatPos(savedPos);
+
+        if (playBtn != null) {
+            if (hasHistory) {
+                if (selected.size() <= 1) {
+                    playBtn.setText(posLabel.isEmpty() ? "继续观看" : ("继续观看 · " + posLabel));
+                } else {
+                    playBtn.setText(posLabel.isEmpty()
+                            ? ("继续观看 · " + epLabel)
+                            : ("继续观看 · " + epLabel + " (" + posLabel + ")"));
+                }
+            } else {
+                playBtn.setText("立即播放");
+            }
+        }
+
+        StringBuilder st = new StringBuilder("选集 · 共 ").append(selected.size()).append(" 集");
+        if (hasHistory) {
+            st.append("（上次看到 ").append(epLabel);
+            if (!posLabel.isEmpty()) st.append(" ").append(posLabel);
+            st.append("）");
+        }
+        state.setText(st.toString());
         state.setTextColor(Ui.TEXT);
 
         boolean tv = Ui.tv(this);
@@ -414,9 +574,8 @@ public final class DetailActivity extends Activity {
                 episodes.addView(row);
             }
             final int index = n;
-            String name = selected.get(n).title;
-            int split = name.indexOf(" · ");
-            if (split >= 0) name = name.substring(split + 3);
+            String name = Catalog.episodeTitle(selected.get(n));
+            if (name.isEmpty()) name = selected.get(n).title;
             Button b = Ui.chipSolid(this, name, n == resumeAt, () -> play(index));
             b.setSingleLine(true);
             b.setEllipsize(TextUtils.TruncateAt.END);
@@ -439,6 +598,14 @@ public final class DetailActivity extends Activity {
         if (scroll != null && keep > 0) scroll.post(() -> scroll.scrollTo(0, keep));
     }
 
+    private void searchOtherSources() {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        intent.putExtra("searchTitle", item.title);
+        startActivity(intent);
+        finish();
+    }
+
     private void goHome() {
         Intent intent = new Intent(this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -453,6 +620,11 @@ public final class DetailActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (favoriteBtn != null && item != null) favoriteBtn.setText(isFavorited() ? "已收藏" : "加入收藏");
+        // 从播放页按返回键回到详情页时，实时刷新刚看过的集数与续播进度
+        if (episodesGrid != null && !selected.isEmpty()) {
+            renderEpisodes(episodesGrid, lastEpisodeLimit);
+        }
         restoreScroll();
     }
 

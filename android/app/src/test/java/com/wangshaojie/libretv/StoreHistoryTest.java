@@ -161,4 +161,30 @@ public class StoreHistoryTest {
         assertEquals("新", store.array("searches").optString(0));
         assertEquals("旧", store.array("searches").optString(1));
     }
+
+    @Test public void vodFavoriteKeyMatchesAcrossDetailAndPlayer() {
+        Store store = new Store(new MemPrefs());
+        Catalog.Item fromPlayer = new Catalog.Item();
+        fromPlayer.title = "隐瞒之事 · 第03集";
+        fromPlayer.source = "https://api.guangsuapi.com/api.php/provide/vod";
+        fromPlayer.vodId = "9988";
+        fromPlayer.url = "https://cdn.example/ep3.m3u8";
+        store.toggleFavorite(fromPlayer);
+
+        Catalog.Item fromDetail = new Catalog.Item();
+        fromDetail.title = "隐瞒之事";
+        fromDetail.source = "https://api.guangsuapi.com/api.php/provide/vod";
+        fromDetail.vodId = "9988";
+        fromDetail.url = "";
+        assertTrue(store.favorite(fromDetail));
+        store.toggleFavorite(fromDetail);
+        assertFalse(store.favorite(fromPlayer));
+
+        Catalog.Item live = new Catalog.Item();
+        live.title = "CCTV5";
+        live.live = true;
+        live.source = "https://live.zbds.top/tv/iptv4.m3u";
+        live.url = "https://stream.example/cctv5.m3u8";
+        assertEquals("https://stream.example/cctv5.m3u8", Store.itemKey(live));
+    }
 }

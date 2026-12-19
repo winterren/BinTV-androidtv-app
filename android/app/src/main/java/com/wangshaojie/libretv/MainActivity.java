@@ -25,7 +25,8 @@ public final class MainActivity extends Activity {
     private LinearLayout content;
     private TextView status, emptyTitle, emptyHint, clockView;
     private AbsListView list;
-    private boolean gridPressed;
+    private boolean gridPressed, gridLongPressed;
+    private Runnable gridLongPressTask;
     private LinearLayout sourceRow, groupRow;
     private int liveSourceIndex = 0;
     private final ExecutorService workers = Executors.newFixedThreadPool(5);
@@ -212,6 +213,17 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null) {
+            String searchTitle = intent.getStringExtra("searchTitle");
+            if (searchTitle != null && !searchTitle.trim().isEmpty()) {
+                namedSearch(searchTitle.trim());
+            }
+        }
+    }
+
     private boolean current(int token) { return generation == token && !isFinishing() && !isDestroyed(); }
 
     // ================= 页面栈与快照 =================
@@ -357,15 +369,18 @@ public final class MainActivity extends Activity {
         homeSection(body, "热门电影", "movie", "热门", "recommend", token, false);
         homeSection(body, "热播剧集", "tv", "热门", "recommend", token, false);
         body.addView(Ui.gap(this, 24));
-        status.setText("按左键切换栏目 · 点海报即刻全源查找播放");
+        status.setText("按左键切换栏目 · 长按最近观看 / 收藏卡片可单条删除");
     }
 
     private LinearLayout section(LinearLayout parent, String name, Runnable more, boolean first) {
         if (!first) parent.addView(Ui.gap(this, 14));
         LinearLayout head = Ui.row(this);
-        if (first && Ui.tv(this)) head.setPadding(0, 0, Ui.dp(this, 78), 0);
-        head.addView(Ui.heading(this, name), new LinearLayout.LayoutParams(0, -2, 1));
-        head.addView(Ui.link(this, "更多 ›", more));
+        head.setPadding(Ui.dp(this, 8), 0, first && Ui.tv(this) ? Ui.dp(this, 78) : 0, 0);
+        head.addView(Ui.heading(this, name));
+        Button moreBtn = Ui.link(this, "更多 ›", more);
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 32));
+        mp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+        head.addView(moreBtn, mp);
         parent.addView(head);
         LinearLayout box = Ui.column(this);
         sectionTitles.put(box, (TextView) head.getChildAt(0));
@@ -387,14 +402,84 @@ public final class MainActivity extends Activity {
         row.setClipToPadding(false);
         row.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 12));
         int width = Ui.tv(this) ? 136 : 106;
+        final boolean isRecent = "recent".equals(key);
+        final boolean isFav = "favorites".equals(key);
         for (Catalog.Item item : cards) {
             View card = Ui.poster(this, item, width, () -> open(item));
+            if (isRecent || isFav) {
+                attachCardLongPress(card, () -> open(item), () -> homeItemMenu(item, isRecent));
+            }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, width), -2);
             lp.setMargins(0, 0, Ui.dp(this, 12), 0);
             row.addView(card, lp);
         }
         scroll.addView(row);
         box.addView(scroll);
+    }
+
+    /**
+     * 电视遥控器 + 触屏双保险长按检测：
+     *   - 短按确定键正常触发 onClick
+     *   - 长按确定键（支持系统 FLAG_LONG_PRESS 与 500ms 定时双触发）或按菜单键弹出 onLongPress 菜单
+     */
+    private static void attachCardLongPress(View card, Runnable onClick, Runnable onLongPress) {
+        card.setLongClickable(true);
+        card.setOnClickListener(v -> onClick.run());
+        card.setOnLongClickListener(v -> { onLongPress.run(); return true; });
+        final boolean[] fired = {false};
+        final Runnable[] pending = {null};
+        card.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                int action = event.getAction();
+                if (action == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) {
+                        fired[0] = false;
+                        if (pending[0] != null) v.removeCallbacks(pending[0]);
+                        pending[0] = () -> { if (!fired[0]) { fired[0] = true; onLongPress.run(); } };
+                        v.postDelayed(pending[0], 500);
+                    } else if (event.isLongPress() && !fired[0]) {
+                        if (pending[0] != null) { v.removeCallbacks(pending[0]); pending[0] = null; }
+                        fired[0] = true;
+                        onLongPress.run();
+                    }
+                    return true;
+                }
+                if (action == KeyEvent.ACTION_UP) {
+                    if (pending[0] != null) { v.removeCallbacks(pending[0]); pending[0] = null; }
+                    if (!fired[0] && !event.isCanceled()) onClick.run();
+                    return true;
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_MENU && event.getAction() == KeyEvent.ACTION_UP) {
+                onLongPress.run();
+                return true;
+            }
+            return false;
+        });
+    }
+
+    private void homeItemMenu(Catalog.Item item, boolean fromRecent) {
+        if (fromRecent) {
+            UiDialog.list(this, item.title, new String[]{"打开详情", store.favorite(item) ? "取消收藏" : "加入收藏", "删除此观看记录"}, -1, n -> {
+                if (n == 0) open(item);
+                else if (n == 1) { store.toggleFavorite(item); Ui.toast(this, store.favorite(item) ? "已加入收藏" : "已取消收藏"); home(); }
+                else UiDialog.confirm(this, "删除这条观看记录？", "「" + item.title + "」将从观看记录中移除，此操作不可撤销。", "继续浏览", "删除", () -> {
+                    store.removeHistory(item.url);
+                    Ui.toast(this, "已删除该观看记录");
+                    home();
+                });
+            });
+        } else {
+            UiDialog.list(this, item.title, new String[]{"打开详情", "移出我的收藏"}, -1, n -> {
+                if (n == 0) open(item);
+                else UiDialog.confirm(this, "移出我的收藏？", "将把「" + item.title + "」从我的收藏中移除。", "保留", "移出", () -> {
+                    store.toggleFavorite(item);
+                    Ui.toast(this, "已移出我的收藏");
+                    home();
+                });
+            });
+        }
     }
 
     private void homeSection(LinearLayout body, String name, String type, String tag, String sort, int token, boolean first) {
@@ -1130,10 +1215,34 @@ public final class MainActivity extends Activity {
             if (p < 0 || p >= shown.size()) return false;
             if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER) {
                 int action = event.getAction();
-                if (action == KeyEvent.ACTION_DOWN) { gridPressed = false; return true; }
-                if (action == KeyEvent.ACTION_UP && !event.isCanceled() && !gridPressed) {
-                    gridPressed = true;
-                    grid.performItemClick(grid.getSelectedView(), p, grid.getAdapter().getItemId(p));
+                if (action == KeyEvent.ACTION_DOWN) {
+                    if (event.getRepeatCount() == 0) {
+                        gridPressed = false;
+                        gridLongPressed = false;
+                        if (gridLongPressTask != null) grid.removeCallbacks(gridLongPressTask);
+                        gridLongPressTask = () -> {
+                            if (!gridLongPressed) {
+                                gridLongPressed = true;
+                                int cur = grid.getSelectedItemPosition();
+                                if (cur >= 0 && cur < shown.size()) itemMenu(shown.get(cur));
+                            }
+                        };
+                        grid.postDelayed(gridLongPressTask, 500);
+                    } else if (event.isLongPress() && !gridLongPressed) {
+                        if (gridLongPressTask != null) { grid.removeCallbacks(gridLongPressTask); gridLongPressTask = null; }
+                        gridLongPressed = true;
+                        int cur = grid.getSelectedItemPosition();
+                        if (cur >= 0 && cur < shown.size()) itemMenu(shown.get(cur));
+                    }
+                    return true;
+                }
+                if (action == KeyEvent.ACTION_UP) {
+                    if (gridLongPressTask != null) { grid.removeCallbacks(gridLongPressTask); gridLongPressTask = null; }
+                    if (!event.isCanceled() && !gridPressed && !gridLongPressed) {
+                        gridPressed = true;
+                        grid.performItemClick(grid.getSelectedView(), p, grid.getAdapter().getItemId(p));
+                    }
+                    return true;
                 }
                 return true;
             }
@@ -1245,7 +1354,7 @@ public final class MainActivity extends Activity {
         pushBack();
         reset(key);
         LinearLayout head = Ui.row(this);
-        head.addView(Ui.label(this, key.equals("history") ? "点播自动保存播放进度" : "长按或按菜单键管理收藏", 13, Ui.MUTED), new LinearLayout.LayoutParams(0, -2, 1));
+        head.addView(Ui.label(this, key.equals("history") ? "长按确定键或按菜单键可单条删除记录" : "长按确定键或按菜单键可移出收藏", 13, Ui.MUTED), new LinearLayout.LayoutParams(0, -2, 1));
         items.addAll(store.items(key));
         if (key.equals("history") && !items.isEmpty()) head.addView(Ui.outline(this, "清空记录", this::confirmClearHistory));
         content.addView(head);
@@ -1291,52 +1400,40 @@ public final class MainActivity extends Activity {
     }
 
     private void open(Catalog.Item item) {
+        // 直播频道没有详情/选集页，直接进入播放
+        if (item.live) {
+            if (!item.url.isEmpty() && page.equals("live")) { play(new ArrayList<>(shown), Math.max(0, shown.indexOf(item))); return; }
+            if (!item.url.isEmpty()) { play(Collections.singletonList(item), 0); return; }
+        }
+        // 点播影片（含首页/最近观看/我的收藏）：只要有片源，统一进入紧凑详情页
+        // 首屏默认聚焦「继续观看 · 第N集 MM:SS」，按一次确定即续播，返回也自然留在详情页
+        if (!item.source.isEmpty()) {
+            List<Catalog.Item> choices = grouped.get(Catalog.titleKey(Catalog.seriesTitle(item)));
+            if (item.url.isEmpty()) {
+                detail(item, choices, "", "");
+            } else {
+                Catalog.Item seriesItem = Catalog.Item.from(item.json());
+                seriesItem.title = Catalog.seriesTitle(item);
+                seriesItem.url = "";
+                detail(seriesItem, choices, item.url, Catalog.episodeTitle(item));
+            }
+            return;
+        }
         if (!item.url.isEmpty()) {
-            if (item.live && page.equals("live")) { play(new ArrayList<>(shown), Math.max(0, shown.indexOf(item))); return; }
-            if (item.live) { play(Collections.singletonList(item), 0); return; }
-            if (!item.source.isEmpty()) { openSeries(item); return; }
             play(Collections.singletonList(item), 0);
             return;
         }
-        if (item.source.isEmpty()) { namedSearch(item.title); return; }
-        List<Catalog.Item> choices = grouped.get(Catalog.titleKey(item.title));
-        detail(item, choices);
-    }
-
-    private void openSeries(Catalog.Item item) {
-        final String series = Catalog.seriesTitle(item);
-        status.setText("正在加载「" + series + "」的剧集…");
-        tasks.add(workers.submit(() -> {
-            List<Catalog.Item> episodes = new ArrayList<>();
-            try {
-                String id = item.vodId;
-                if (id.isEmpty()) {
-                    List<Catalog.Item> found = Catalog.search(Net.get(cmsUrl(item.source, "videolist", "wd", series)), item.source, item.sourceName);
-                    if (found.isEmpty()) throw new IOException("没有搜到「" + series + "」");
-                    Catalog.Item best = found.get(0);
-                    for (Catalog.Item candidate : found) if (Catalog.titleKey(candidate.title).equals(Catalog.titleKey(series))) { best = candidate; break; }
-                    id = best.vodId;
-                }
-                String json = Net.get(cmsUrl(item.source, "videolist", "ids", id));
-                for (List<Catalog.Item> list : Catalog.episodes(json, item.source, item.sourceName).values()) { episodes = list; break; }
-            } catch (Exception e) { android.util.Log.w("LibreTV-Net", "resolve episodes failed: " + e.getMessage()); }
-            final List<Catalog.Item> resolved = episodes;
-            runOnUiThread(() -> {
-                if (resolved.isEmpty()) { Ui.toast(this, "没取到这部剧的剧集列表，先看这一集"); play(Collections.singletonList(item), 0); return; }
-                int at = -1;
-                for (int n = 0; n < resolved.size(); n++) if (resolved.get(n).url.equals(item.url)) { at = n; break; }
-                if (at < 0) {
-                    String episode = Catalog.episodeTitle(item);
-                    for (int n = 0; n < resolved.size(); n++) if (resolved.get(n).title.endsWith(episode)) { at = n; break; }
-                }
-                if (at < 0) at = 0;
-                play(resolved, at);
-            });
-        }));
+        namedSearch(Catalog.seriesTitle(item));
     }
 
     private void detail(Catalog.Item item, List<Catalog.Item> choices) {
+        detail(item, choices, "", "");
+    }
+
+    private void detail(Catalog.Item item, List<Catalog.Item> choices, String hintEpisodeUrl, String hintEpisodeTitle) {
         Intent intent = new Intent(this, DetailActivity.class).putExtra("item", item.json().toString());
+        if (hintEpisodeUrl != null && !hintEpisodeUrl.isEmpty()) intent.putExtra("hintEpisodeUrl", hintEpisodeUrl);
+        if (hintEpisodeTitle != null && !hintEpisodeTitle.isEmpty()) intent.putExtra("hintEpisodeTitle", hintEpisodeTitle);
         if (choices != null && choices.size() > 1) {
             JSONArray array = new JSONArray();
             for (Catalog.Item choice : choices) array.put(choice.json());
@@ -1350,10 +1447,22 @@ public final class MainActivity extends Activity {
     private void itemMenu(Catalog.Item item) {
         if (item.source.isEmpty() && item.url.isEmpty()) { open(item); return; }
         if (page.equals("history")) {
-            UiDialog.list(this, item.title, new String[]{"打开", store.favorite(item) ? "取消收藏" : "加入收藏", "删除此记录"}, -1, n -> {
+            UiDialog.list(this, item.title, new String[]{"打开详情", store.favorite(item) ? "取消收藏" : "加入收藏", "删除此记录"}, -1, n -> {
                 if (n == 0) open(item);
                 else if (n == 1) { store.toggleFavorite(item); Ui.toast(this, "收藏已更新"); refresh(); }
                 else confirmDeleteHistory(item);
+            });
+            return;
+        }
+        if (page.equals("favorites")) {
+            UiDialog.list(this, item.title, new String[]{"打开详情", "移出我的收藏"}, -1, n -> {
+                if (n == 0) open(item);
+                else UiDialog.confirm(this, "移出我的收藏？", "将把「" + item.title + "」从我的收藏中移除。", "保留", "移出", () -> {
+                    store.toggleFavorite(item);
+                    Ui.toast(this, "已移出我的收藏");
+                    restoring = true;
+                    try { saved("favorites"); } finally { restoring = false; }
+                });
             });
             return;
         }
