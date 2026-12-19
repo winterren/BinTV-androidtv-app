@@ -252,6 +252,33 @@ final class Ui {
         return b;
     }
 
+    /**
+     * 详情页主行动按钮（BT 单焦点风格）：
+     *   未聚焦呈柔和翠绿半透底（清晰标识主操作但不抢焦点），
+     *   仅当遥控器真正聚焦到它时才亮起高饱和实心翠绿，彻底避免「两个按钮同时亮绿」。
+     */
+    static Button actionPrimary(Context c,String iconKey,String value,Runnable action){
+        Button b=button(c,value,action);
+        b.setTypeface(null,Typeface.BOLD);
+        StateListDrawable s=new StateListDrawable();
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,0,0,10));
+        s.addState(new int[]{android.R.attr.state_pressed},rounded(c,ACCENT_DEEP,0,0,10));
+        s.addState(new int[]{},rounded(c,ACCENT_SOFT,0,0,10));
+        b.setBackground(s);
+        b.setTextColor(new ColorStateList(
+                new int[][]{{android.R.attr.state_focused},{android.R.attr.state_pressed},{-android.R.attr.state_focused}},
+                new int[]{ON_ACCENT,ON_ACCENT,ACCENT_LIGHT}));
+        if(iconKey!=null&&!iconKey.isEmpty()){
+            final NavIcon ic=new NavIcon(iconKey,dp(c,16),ACCENT_LIGHT);
+            ic.setBounds(0,0,dp(c,16),dp(c,16));
+            b.setCompoundDrawables(ic,null,null,null);
+            b.setCompoundDrawablePadding(dp(c,7));
+            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?ON_ACCENT:ACCENT_LIGHT));
+        }
+        plain(b);
+        return b;
+    }
+
     /** 次级按钮：常态深灰圆角块，聚焦柔和翡翠绿（无白框） */
     static Button outline(Context c,String value,Runnable action){
         return outlineIcon(c,null,value,action);
@@ -474,7 +501,7 @@ final class Ui {
             iconBox.setBackground(rounded(c,focused?ACCENT:CHIP,0,0,10));
             icon.setColor(focused?ON_ACCENT:ACCENT_LIGHT);
             sub.setTextColor(focused?ACCENT_LIGHT:MUTED);
-            if(tv(c))scale(v,focused?1.025f:1f);
+            if(tv(c))scale(v,focused?1.012f:1f);
         });
         return card;
     }
@@ -546,7 +573,6 @@ final class Ui {
         card.setOnFocusChangeListener((v,focused)->{
             card.setAlpha(focused?1f:(enabled?1f:0.55f));
             urlView.setTextColor(focused?MUTED:FAINT);
-            if(tv(c))scale(v,focused?1.015f:1f);
         });
         return card;
     }

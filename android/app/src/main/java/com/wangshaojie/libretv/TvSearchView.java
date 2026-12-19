@@ -255,6 +255,7 @@ final class TvSearchView extends LinearLayout {
         resultsBox.setClipToPadding(false);
         resultsBox.setVisibility(GONE);
         LinearLayout resHead = Ui.row(activity);
+        if (tv) resHead.setPadding(0, 0, Ui.dp(activity, 80), 0);
         resultsSummary = Ui.label(activity, "", 13, Ui.MUTED);
         resHead.addView(resultsSummary, new LinearLayout.LayoutParams(0, -2, 1));
         resHead.addView(Ui.soft(activity, "返回热搜", this::backToIdle));

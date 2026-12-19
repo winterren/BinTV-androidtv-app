@@ -853,7 +853,7 @@ public final class MainActivity extends Activity {
         LinearLayout body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 8));
+        body.setPadding(Ui.dp(this, 8), Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 10));
         mainScroll = Ui.scroll(this, body);
         content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -1476,7 +1476,7 @@ public final class MainActivity extends Activity {
         LinearLayout body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 12));
+        body.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 12));
         mainScroll = Ui.scroll(this, body);
         content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
