@@ -1,205 +1,136 @@
 <div align="center">
 
-# 静观 TV
+# 彬tv（BinTV for Android TV）
 
-### 把 LibreTV 装进你的手机和电视 —— 原生客户端、免安装、数据只留在本机
+### 面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台
 
-[![Stars](https://img.shields.io/github/stars/wangshaojie/LibreTV-App?style=flat-square&label=Stars&color=40dec2)](https://github.com/wangshaojie/LibreTV-App/stargazers)
-[![Forks](https://img.shields.io/github/forks/wangshaojie/LibreTV-App?style=flat-square&label=Forks&color=40dec2)](https://github.com/wangshaojie/LibreTV-App/network/members)
-[![Release](https://img.shields.io/github/v/release/wangshaojie/LibreTV-App?style=flat-square&label=Release&color=40dec2)](https://github.com/wangshaojie/LibreTV-App/releases/latest)
-[![Android](https://img.shields.io/badge/Android-5.0%2B-40dec2?style=flat-square&logo=android&logoColor=black)](https://github.com/wangshaojie/LibreTV-App/releases)
-[![Windows](https://img.shields.io/badge/Windows-10%2F11%20x64-0078d4?style=flat-square&logo=windows&logoColor=white)](https://github.com/wangshaojie/LibreTV-App/releases)
-[![License](https://img.shields.io/badge/license-AGPL--3.0--later-blue?style=flat-square)](LICENSE)
-
-[**下载 Android APK**](https://github.com/wangshaojie/LibreTV-App/releases/download/android-v2.0.24/LibreTV-App-Android-v2.0.24-universal-android5.apk) · [**下载 Windows 免安装版（7z · 110 MB）**](https://github.com/wangshaojie/LibreTV-App/releases/download/v2.19.3-desktop.11/LibreTV-App-v2.19.3-desktop.11-Windows-x64.7z) · [**Windows ZIP · 159 MB**](https://github.com/wangshaojie/LibreTV-App/releases/download/v2.19.3-desktop.11/LibreTV-App-v2.19.3-desktop.11-Windows-x64.zip)
+[![Version](https://img.shields.io/badge/version-2.2.4--tv-34d399?style=flat-square)](android/app/build.gradle)
+[![Android](https://img.shields.io/badge/Android%20TV-5.0%2B-34d399?style=flat-square&logo=android&logoColor=black)](android/)
+[![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue?style=flat-square)](LICENSE)
 
 </div>
 
 ---
 
-## 这是什么
+## 简介
 
-**静观 TV** 是基于 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 的**非官方跨平台客户端**。
+**彬tv** 是一款面向大屏电视盒子与遥控器体验打造的 **Android TV 原生客户端**，采用暗夜影院视觉风格，聚合多源在线影视搜索、分类筛选与电视直播播放。
 
-原版是一个需要自己用 Docker 部署的网页应用。我们把它做成了两个可以直接用的东西：
-
-- **Windows 免安装版** —— 绿色程序目录 + 数据目录，解压即用，不需要装 Node.js、Docker 或管理员权限。
-- **Android 原生客户端** —— 一个 APK，手机触屏和电视遥控器都是原生手感，最低支持 Android 5.0 的老电视。
-
-内置 **9 个点播源、9 个直播源**，开箱即用。你的片源配置、收藏和观看记录**全部保存在自己的设备上**——没有账号，没有遥测，不投放广告。
-
-## 和原版有什么不同
-
-| | 静观 TV | 原版 LibreTV |
-| --- | --- | --- |
-| **Android** | 原生 APK，手机触屏 + 电视遥控器，最低 Android 5.0 | 无官方客户端 |
-| **Windows** | 绿色目录分发，解压即用 | 需自行 Docker 部署 |
-| **界面** | 两端同一套浅色主题，自绘弹框 | 网页版 |
-| **片源更新** | 官方清单远程合并，源坏了不用手动改 | 手动编辑配置 |
-| **片源体检** | Windows 与 Android 原生客户端内均可批量测活 | 仅网页端 |
-| **网络** | Windows 版自动跟随系统代理 / PAC | 需自行配置代理 |
-| **隐私** | 数据全在本机，无账号、无遥测 | 自托管，配置项更多 |
-
-## 亮点
-
-🎨 **浅色单主题，电视和手机同一个样子** —— 暖白页面底配单一青绿强调色，界面走扁平风：不用阴影、不用描边、不用大圆角、不用渐变，层次只靠纯色块的深浅（页面底 → 面板底 → 卡片 → 标签）区分。弹框全部自绘，不再出现系统默认的蓝白样式；播放页保持深色沉浸，看画面时不刺眼。
-
-📱 **手机上点一下就有反应** —— 手机端此前有个老毛病：第一次点击只让控件亮一下，第二次才真的执行。按设备类型分流之后，手机点一下就执行，电视遥控器的行为完全没变。
-
-🎬 **详情页里直接换片源** —— 同一部影片在多个源都有时，详情页下方就是「片源 · N 个可用」一行，点一下即切换，线路与剧集立刻跟着换，不必退回搜索结果重选。剧集不跨源合并，避免不同源集数对不上。
-
-📱 **播放页一键全屏** —— 手机上点「全屏」切横屏并收起所有控件，再点一次画面切回竖屏，返回键也能先退全屏。
-
-🔄 **官方片源清单远程维护** —— 启动时自动拉取项目维护的源清单并与本地配置合并。**合并以你的意图为准**：新增的源自动补入，你手动停用的源保持停用，你自己添加的源完全不受影响，你删除过的官方源不会被加回。清单地址由维护者控制，普通用户只能读取。
-
-🩺 **批量测活** —— 一次检查所有片源或所有直播频道，可随时停止、筛选异常并重测，结果保存在本机。
-
-📺 **为老电视专门修过** —— 早期电视只有硬件解码器，切台时销毁重建解码器会导致固件 native 崩溃、整台电视「只有声音没有画面」。我们改为复用同一个播放器实例，并修复了老系统 IPv6 路由缺失导致连不上站点的问题。
-
-🔒 **隐私干净** —— 不请求通讯录、定位、摄像头或全盘存储权限；不集成广告、统计或遥测 SDK。
-
-## 下载
-
-### Windows 免安装版
-
-<div align="center">
-
-**[⬇ 下载 Windows 7z 包](https://github.com/wangshaojie/LibreTV-App/releases/download/v2.19.3-desktop.11/LibreTV-App-v2.19.3-desktop.11-Windows-x64.7z)** · **约 110 MB** &nbsp;·&nbsp; **[⬇ 下载 Windows ZIP 包](https://github.com/wangshaojie/LibreTV-App/releases/download/v2.19.3-desktop.11/LibreTV-App-v2.19.3-desktop.11-Windows-x64.zip)** · **约 159 MB** &nbsp;·&nbsp; [查看所有版本](https://github.com/wangshaojie/LibreTV-App/releases)
-
-</div>
-
-版本 `2.19.3-desktop.11` · Windows 10 / 11 x64 · 解压后打开 `LibreTV-App` 文件夹，双击 `静观TV.exe` 即可运行
-
-两个包内容完全相同，只是压缩方式不同：**7z 包小约三分之一**，Windows 11 22H2 以后资源管理器可直接解压；Windows 10 或习惯 ZIP 的用户下载 ZIP 包即可。
-
-ZIP 内附发布者的数据快照（含初始源配置与设置）。升级时用新版文件夹里的程序文件覆盖旧文件夹（`LibreTV-Data` 除外），即可保留你自己的数据。
-
-> **2.19.2-desktop.6 起改为目录分发**：早先的单文件 EXE 每次启动都要把约 460 MB 运行时重新解压到临时目录并被杀毒软件逐个扫描，窗口要等近 30 秒；改为目录分发后启动约 **1 秒**。功能完全一致。
-
-> **请认准最新版**：Android **2.0.24**、Windows **2.19.3-desktop.11**。更早的 Android 版本（2.0.10）存在片源搜索失效的问题，不建议使用；其余旧版功能可用，但少了清单多镜像、老系统 TLS 1.2 支持、手机端触控修复与播放全屏。
-
-### Android 通用版
-
-<div align="center">
-
-**[⬇ 下载 Android APK](https://github.com/wangshaojie/LibreTV-App/releases/download/android-v2.0.24/LibreTV-App-Android-v2.0.24-universal-android5.apk)** &nbsp;·&nbsp; [查看所有版本](https://github.com/wangshaojie/LibreTV-App/releases)
-
-</div>
-
-版本 `2.0.24` · 最低 Android 5.0 · 手机与 Android TV 通用 · 只有一个安装包
-
-> 手机直接下载安装；电视可用 U 盘或电视文件管理器打开 APK。两端均为**同一安装包覆盖升级**，保留源配置、收藏和观看记录，无需先卸载。
+全部源配置、收藏、观看记录与续播进度均保存在设备本地，无账号、无广告、无遥测。
 
 ## 界面预览
 
-### Android TV
+| 首页（最近观看与我的收藏） | 剧集 · 日剧海报墙 |
+| :---: | :---: |
+| ![首页](docs/screenshots/home.jpg) | ![日剧海报墙](docs/screenshots/jp-tv.jpg) |
+| **影片多维筛选（排序 × 类型 × 地区 × 评分）** | **影院级沉浸播放界面** |
+| ![影片筛选](docs/screenshots/filter.jpg) | ![播放界面](docs/screenshots/player.jpg) |
 
-**首页：电影 / 剧集海报、最近观看与遥控器导航（浅色主题，焦点用强调色实心块）**
+## 核心特性
 
-![Android TV 首页](docs/screenshots/android-tv-home.png)
+- **暗夜影院大屏 UI**
+  - 极窄深色左侧图标导航栏（首页 / 电影 / 剧集 / 直播 / 搜索 / 我的）+ 右上角悬浮实时时钟。
+  - 无刺眼白框、无溢出裁切的柔和翠绿聚焦态与平滑微缩放反馈；弹窗采用单焦点高亮按钮，杜绝误判遥控器选中项。
+  - 极简单色草帽应用图标与 TV Launcher 横幅。
+- **独立常驻「搜索」栏目**
+  - 独立于浏览页的常驻搜索工作台，切换详情页或返回时输入内容与结果不丢失。
+  - 内置 **26 键 / T9 九宫格** 遥控器虚拟键盘 + 拼音首字母影视联想（如 `KB → 狂飙`），无需频繁唤起系统输入法。
+  - 多源并发检索结果按片名精确度与命中源数量自动聚合排序。
+- **电影 / 剧集独立多维筛选**
+  - 顶栏快捷标签 + 极简小漏斗筛选按钮。
+  - 接入豆瓣多维推荐接口，支持 **排序方式 × 影片/剧集类型 × 国家地区 × 最低评分** 自由组合（筛选面板自带维度图标与重置/取消/应用功能按钮），异常时自动回退备用接口。
+- **首页与「我的」大屏重塑**
+  - 首页去除冗余头图，直接以「最近观看 → 我的收藏 → 高分佳片 → 热门电影 → 热播剧集」暗夜海报流呈现。
+  - 无封面卡片采用 8 组低饱和莫兰迪双色渐变 + 居中大号首字 / 短台标（如 `CCTV5`、`CGTN`）。
+  - 「我的」页面采用无边框标题行 + **3×3 对称大屏磁贴宫格**（我的收藏、观看记录、源管理、批量测活、首页片单来源、配置导入/导出、清理缓存、隐私与许可、关于），从子页按返回键精准回到原磁贴并还原焦点。
+- **影院级沉浸播放器**
+  - 全宽顶部/底部暗色渐变遮罩、实时时钟、无边框图文胶囊控制条、直播态隐藏进度条、菜单键呼出选集。
+  - **5 档渐进长按快进/快退**（前慢后快预览拖拽：10s → 25s → 60s → 150s → 300s），轻松精准定位长片进度。
+- **开箱即用的精选源配置**
+  - 预置 15 个点播源与 5 个 M3U 直播源（`android/app/src/main/assets/default-sources.json`），支持在「源管理」内自由增删、停用、批量测活与导入导出。
 
-**直播频道：分组、搜索、批量测活与可连接筛选**
+## 预置 / 备选源清单与导入指南
 
-![Android TV 直播频道与测活结果](docs/screenshots/android-tv-channels.png)
+> Release 中提供的安装包已预置以下全部 **20 个片源（15 个点播源 + 5 个直播源）**，首次安装开箱即用。如遇个别站点波动或失效，可在「我的 → 源管理」或「批量测活」中停用、替换。
 
-**直播播放页：全屏沉浸式，观看时不显示任何按钮或标题**
+### 点播源（15 个 · Apple CMS V10 JSON）
 
-![Android TV 直播播放](docs/screenshots/android-tv-live.png)
+| # | 源名称 | 接口地址 |
+| :-: | :--- | :--- |
+| 1 | 360资源 | `https://360zy.com/api.php/provide/vod` |
+| 2 | 暴风资源 | `https://bfzyapi.com/api.php/provide/vod` |
+| 3 | 非凡资源 | `http://cj.ffzyapi.com/api.php/provide/vod` |
+| 4 | 光速资源 | `https://api.guangsuapi.com/api.php/provide/vod` |
+| 5 | 红牛资源 | `https://hongniuzy2.com/api.php/provide/vod` |
+| 6 | 金鹰资源 | `https://jinyingzy.com/api.php/provide/vod` |
+| 7 | 乱世资源 | `https://cj.lzcaiji.com/api.php/provide/vod` |
+| 8 | 天涯资源 | `https://tyyszy.com/api.php/provide/vod` |
+| 9 | 闪电资源 | `https://suoniapi.com/api.php/provide/vod` |
+| 10 | 极速资源 | `https://jszyapi.com/api.php/provide/vod/at/json` |
+| 11 | 量子资源 | `https://cj.lziapi.com/api.php/provide/vod` |
+| 12 | 无尽资源 | `https://api.wujinapi.me/api.php/provide/vod` |
+| 13 | 优酷资源 | `https://api.ukuapi88.com/api.php/provide/vod` |
+| 14 | 魔都动漫 | `https://caiji.moduapi.cc/api.php/provide/vod` |
+| 15 | 樱花资源 | `https://m3u8.apiyhzy.com/api.php/provide/vod` |
 
-**播放页控制面板：进度条独占一行，底部一排图标键；遥控器上下键在两行之间搬焦点、左右键逐个走过每个功能键，无操作约 8 秒后自动淡出**
+### 直播源（5 个 · M3U 订阅）
 
-![Android TV 播放控制面板](docs/screenshots/android-tv-player-controls.png)
+| # | 源名称 | M3U 订阅地址 |
+| :-: | :--- | :--- |
+| 1 | vbskycn IPv4 | `https://live.zbds.top/tv/iptv4.m3u` |
+| 2 | 中文频道 | `https://iptv-org.github.io/iptv/languages/zho.m3u` |
+| 3 | IPTV 中国 | `https://iptv-org.github.io/iptv/countries/cn.m3u` |
+| 4 | aptv 综合 | `https://raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u` |
+| 5 | 公共领域电影 | `https://raw.githubusercontent.com/onlinem3u/publicdomainm3u/main/movies.m3u` |
 
-### Windows
+### 如何导入源（含让 AI 帮你一键导入）
 
-浅色主题下的首页与聚合搜索、直播频道分组、详情页直接换源。
+1. **直接使用预置包**：下载 GitHub Releases 中的 `BinTV-v2.2.4-tv-universal.apk` 安装到电视，首次打开已自带上述 20 个源，无需手动录入。
+2. **让 AI 帮你整理、测活并生成可导入的配置文件**：
+   - 将上面的源清单（或你自己收集的新源）直接发给任意 AI 助手（如 Claude / ChatGPT / Antigravity / Cursor），复制下面这段提示词：
+     > 请帮我按彬tv（BinTV）的配置格式，把以下点播源和直播源生成为一个 `BinTV-sources.json` 文件（如果可以顺便帮我测活剔除不可用地址）。格式要求：顶层对象包含 `sources`（点播数组，每项含 `name`、`url`、`type:"vod"`、`enabled:true`）和 `liveSources`（直播数组，每项含 `name`、`url`、`type:"live"`、`enabled:true`）。
+   - 标准可导入 JSON 格式示例：
+     ```json
+     {
+       "sources": [
+         { "name": "360资源", "url": "https://360zy.com/api.php/provide/vod", "type": "vod", "enabled": true }
+       ],
+       "liveSources": [
+         { "name": "vbskycn IPv4", "url": "https://live.zbds.top/tv/iptv4.m3u", "type": "live", "enabled": true }
+       ]
+     }
+     ```
+   - **导入到电视的方法**：
+     - **U 盘 / 局域网传输**：把生成的 `BinTV-sources.json` 放到电视盒子存储目录（如 `/sdcard/Download/`），在 彬tv 内进入 **「我的 → 配置导入 / 导出 → 导入配置」** 选择该文件即可完成导入（同时兼容原版 LibreTV 导出的配置 JSON）。
+     - **让 AI 通过 ADB 自动推送**（电视已开启网络调试时）：直接告诉 AI 你的电视盒子局域网 IP（例如 `192.168.x.x:5555`），让它执行 `adb push BinTV-sources.json /sdcard/Download/` 推到电视，再在 App 内选文件导入；或者直接修改源码中的 `android/app/src/main/assets/default-sources.json` 后重新编译安装。
 
-<img width="1264" height="831" alt="Windows 首页" src="docs/screenshots/windows-home.png" />
-<img width="1264" height="829" alt="Windows 直播频道" src="docs/screenshots/windows-live.png" />
-<img width="1264" height="775" alt="Windows 聚合搜索" src="docs/screenshots/windows-search.png" />
-<img width="1264" height="775" alt="Windows 详情页直接换源" src="docs/screenshots/windows-detail.png" />
+## 本地构建与安装（Android TV）
 
-## 快速上手
+### 环境要求
+- JDK 17
+- Android SDK（`platforms;android-35`、`build-tools;35.0.0`）
+- Gradle 8.9+
 
-**Windows**
+### 编译与测试
 
-1. 下载 ZIP 包，**完整解压**到有写入权限的文件夹。
-2. 打开解压出来的 `LibreTV-App` 文件夹，双击 `静观TV.exe`（约 1 秒启动）。
-3. 在「设置 → 源管理」中管理自己的片源：M3U 播放列表加到**直播源**，Apple CMS JSON API 加到**点播源**。
-4. 首页用于影片搜索，顶部「直播」用于浏览 M3U 频道和分组。
+1. 在 `android/local.properties` 配置本地 SDK 路径（已由 `.gitignore` 忽略，不会入库）：
+   ```properties
+   sdk.dir=你的Android_SDK路径
+   ```
+2. 编译 Debug APK 并运行单元测试：
+   ```bash
+   cd android
+   gradle assembleDebug testDebugUnitTest --no-daemon
+   ```
+   产物路径：`android/app/build/outputs/apk/debug/app-debug.apk`
 
-**Android**
+### 通过 ADB 安装到电视盒子
 
-1. 下载 APK 并安装（电视需允许「安装未知来源应用」）。
-2. 首页点海报即可查找片源；「点播」页全源搜索同名影片。
-3. 「我的 → 源管理」管理片源，「直播」浏览频道；遥控器方向键移动焦点、确定键选择。
-
-## 常见问题
-
-**Q：需要账号或服务器吗？**
-不需要。Windows 版内置本地服务，Android 版完全在设备上运行。数据都存在你自己的设备里。
-
-**Q：为什么我的老电视连不上某些源？**
-部分片源站点已不可用，或需要代理——这是站点和网络的状况，不是应用的问题。片源之间互不影响：某个源测不通就只是这个源不可用，其他源照常搜索。用「源管理 → 全部测活」检测一遍，把连不上的关掉即可。2.0.13 起修复了老系统 IPv6 路由缺失导致连不上站点的问题（自建 IPv4 通道并保留正确的 SNI 与证书校验），2.0.14 起官方片源清单改为多地址镜像，主地址拉不到会自动换下一个，电视这类没有代理的设备也能持续收到清单更新。
-
-**Q：手机上「点了没反应」怎么办？**
-2.0.15 已修复。此前手机端第一次点击只会让控件亮一下、第二次才真的执行（控件可以在触摸模式下获取焦点，框架把第一次点击拿去「聚焦」了）。现在按设备类型分流：手机点一下就执行，电视遥控器行为不变。如果还在用 2.0.14 或更早的版本，请下载 2.0.15 覆盖安装。
-
-**Q：播放的时候怎么有广告？**
-那是**片源站自己插的**，不是本应用加的——本应用既不投放广告，也不从中获利，更不参与片源站的任何分成。不同片源的干净程度不一样，介意的话在「源管理」里换一个源，或用测活把带广告、不可用的源关掉。
-
-**Q：可以加自己的源吗？**
-可以。M3U 播放列表填「直播源」，Apple CMS JSON API 填「点播源」，两个端都支持。
-
-**Q：Windows 版怎么升级？**
-关闭旧版，用新版 `LibreTV-App` 文件夹里的程序文件覆盖旧文件夹中除 `LibreTV-Data` 以外的全部内容。不要用发布包里的示例数据覆盖你已经使用的数据目录。
-
-更多细节见 [Android 说明](android/README.md) · [Windows 说明](desktop/README.md)
-
-## 参与共建
-
-这是我们最想看到的一件事 ⭐
-
-- **点个 Star** —— 让更多人知道这个项目，也让更多电视机能用上。
-- **报问题** —— 把你遇到的老电视型号、报错和片源失效情况告诉我们，这类问题只有真机能复现。
-- **提 PR** —— 欢迎提交修复与改进，尤其欢迎补充片源解析、播放器体验和电视端适配。
-
-## 从源码构建
-
-**Windows 版**（需要 Node.js 22 或更新的受支持版本）：
-
-```powershell
-npm ci
-npm run build
-cd desktop
-npm ci
-npm run dist
+```bash
+adb connect <电视盒子IP>:5555
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`npm run build` 生成网页产物，`desktop` 下的 `npm run dist` 会先调用它再打出 Electron 程序目录。
+## 开源协议与致谢
 
-**Android 版**（需要 JDK 17、Gradle 8.9、Android SDK 35）：
-
-```sh
-gradle -p android testDebugUnitTest assembleDebug
-```
-
-发布用签名 APK 由 GitHub Actions 构建，签名密钥不进入仓库也不进入下载附件。更多开发说明见 [desktop/README.md](desktop/README.md) 与 [android/README.md](android/README.md)。
-
-## 上游与许可
-
-本项目是**非官方衍生项目**，上游项目及原作者的贡献和署名予以保留。
-
-- 上游项目：[LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) · 版本 `2.19.2` · 基础提交 `dd1c744c40d60ee553bd9f7eb3df55dd79a8f7dc`
-- 原项目说明：[README.upstream.md](README.upstream.md)
-- 本仓库新增：Windows 便携封装、系统代理网络适配、Android 手机 / TV 原生客户端、官方片源清单远程更新、批量测活、构建 / 验证脚本和发布文档
-
-LibreTV 和本项目按 **AGPL-3.0-or-later** 提供，完整条款见 [LICENSE](LICENSE)。Electron、Chromium 及其他第三方组件遵循各自许可证。
-
-> 本项目提供客户端和播放功能，**不制作或托管影视内容**。请仅使用有权访问的数据源和内容。
-
-## 项目性质
-
-静观 TV 目前**完全出于个人爱好**而做：免费、开源、不投放广告、不做收费或任何商业化，也不收集任何用户数据。
-
-需要说明的是，部分片源在播放过程中会插入广告——**那是源站自身的行为，与本项目无关**；本项目不对片源站的内容和广告负责，也无法替你过滤它们。遇到带广告的源，直接换一个或关掉即可。
+本项目基于 [LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV) 与 [wangshaojie/LibreTV-App](https://github.com/wangshaojie/LibreTV-App) 衍生开发，遵循 **GNU Affero General Public License v3.0 or later（AGPL-3.0-or-later）** 协议，详见 [LICENSE](LICENSE)。原版说明保留于 [README.upstream.md](README.upstream.md)。

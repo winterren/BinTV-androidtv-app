@@ -43,4 +43,17 @@ public class CatalogTest {
         assertEquals("漫长的季节",Catalog.seriesTitle(episode));
         assertEquals("第 12 集",Catalog.episodeTitle(episode));
     }
+    /** 豆瓣 rexxar 多维筛选接口解析：正确提取片名、封面、评分与年份。 */
+    @Test public void parsesRexxarRecommendations()throws Exception {
+        String json="{\"items\":[{\"title\":\"盗梦空间\",\"year\":\"2010\",\"rating\":{\"value\":9.4},\"pic\":{\"normal\":\"https://img.example/a.jpg\"}},{\"title\":\"无评新片\",\"year\":\"2026\",\"rating\":{\"value\":0},\"pic\":{\"large\":\"https://img.example/b.jpg\"}}]}";
+        List<Catalog.Item> items=Catalog.rexxarRecommendations(json,"movie");
+        assertEquals(2,items.size());
+        assertEquals("盗梦空间",items.get(0).title);
+        assertEquals("9.4",items.get(0).rating);
+        assertEquals("2010",items.get(0).year);
+        assertEquals("https://img.example/a.jpg",items.get(0).poster);
+        assertEquals("电影",items.get(0).category);
+        assertEquals("",items.get(1).rating);
+        assertEquals("https://img.example/b.jpg",items.get(1).poster);
+    }
 }

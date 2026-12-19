@@ -60,6 +60,26 @@ public final class Catalog {
         JSONArray subjects=new JSONObject(json).getJSONArray("subjects");List<Item> out=new ArrayList<>();
         for(int n=0;n<subjects.length();n++){JSONObject s=subjects.getJSONObject(n);Item i=new Item();i.title=s.optString("title");i.poster=s.optString("cover");i.rating=s.optString("rate");i.category=type.equals("tv")?"剧集":"电影";if(!i.title.isEmpty())out.add(i);}return out;
     }
+    /** 解析豆瓣 rexxar 多维组合推荐接口（支持类型 + 地区 + 排序自由组合）。 */
+    public static List<Item> rexxarRecommendations(String json,String type)throws JSONException{
+        JSONArray list=new JSONObject(json).optJSONArray("items");List<Item> out=new ArrayList<>();
+        if(list==null)return out;
+        for(int n=0;n<list.length();n++){
+            JSONObject s=list.optJSONObject(n);if(s==null)continue;
+            String title=s.optString("title").trim();if(title.isEmpty())continue;
+            Item i=new Item();
+            i.title=title;
+            JSONObject pic=s.optJSONObject("pic");
+            if(pic!=null)i.poster=pic.optString("normal",pic.optString("large",""));
+            if(i.poster.isEmpty())i.poster=s.optString("cover_url","");
+            JSONObject r=s.optJSONObject("rating");
+            if(r!=null){double val=r.optDouble("value",0);if(val>0)i.rating=String.format(Locale.US,"%.1f",val);}
+            i.year=s.optString("year","");
+            i.category=type.equals("tv")?"剧集":"电影";
+            out.add(i);
+        }
+        return out;
+    }
     public static String titleKey(String title){return title.trim().toLowerCase(Locale.ROOT).replaceAll("[\\s·•]","");}
     /**
      * 观看记录里的标题是「片名 · 第几集」，这里取片名（第一个「 · 」之前的部分）。

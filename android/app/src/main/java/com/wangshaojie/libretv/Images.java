@@ -67,4 +67,13 @@ final class Images {
     private static final class Response{String location,type;byte[] data;}
     private static String hash(String text)throws Exception{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8"));StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b));return out.toString();}
     private static void trim(File dir){File[] files=dir.listFiles();if(files==null)return;long size=0;for(File f:files)size+=f.length();if(size<48*1024*1024)return;Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));for(File f:files){size-=f.length();f.delete();if(size<36*1024*1024)break;}}
+    /** 清理内存与磁盘上的海报封面缓存，返回释放的字节数。 */
+    static long clearCache(Context context){
+        memory.evictAll();
+        long freed=0;
+        File dir=new File(context.getApplicationContext().getCacheDir(),"posters");
+        File[] files=dir.listFiles();
+        if(files!=null)for(File f:files){freed+=f.length();f.delete();}
+        return freed;
+    }
 }

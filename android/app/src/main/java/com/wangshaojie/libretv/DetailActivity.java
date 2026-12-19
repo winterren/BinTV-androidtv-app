@@ -49,11 +49,9 @@ public final class DetailActivity extends Activity {
     private void renderHeader(Catalog.Item film){
         LinearLayout card=Ui.panel(this);
         LinearLayout header=Ui.row(this);
-        // 封面：浅米灰底，评分徽章叠在右上角
-        FrameLayout art=new FrameLayout(this);art.setBackground(Ui.shape(Ui.CHIP,0));
+        FrameLayout art=new FrameLayout(this);art.setBackground(Ui.rounded(this,Ui.CHIP,0,0,10));Ui.clipRound(art,10);
         ImageView poster=new ImageView(this);poster.setScaleType(ImageView.ScaleType.CENTER_CROP);art.addView(poster,new FrameLayout.LayoutParams(-1,-1));Images.load(this,film.poster,poster);
-        // 评分徽章：白底方块 + 深琥珀字。浅色底上再用黑底压边会变成一块脏斑。
-        if(!film.rating.isEmpty()){TextView badge=Ui.label(this,film.rating,12,Ui.RATING);badge.setTypeface(null,android.graphics.Typeface.BOLD);badge.setBackground(Ui.pill(this,Ui.CARD));badge.setPadding(Ui.dp(this,8),Ui.dp(this,3),Ui.dp(this,8),Ui.dp(this,3));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);bp.setMargins(0,Ui.dp(this,5),Ui.dp(this,5),0);art.addView(badge,bp);}
+        if(!film.rating.isEmpty()){TextView badge=Ui.label(this,film.rating,12,Ui.RATING);badge.setTypeface(null,android.graphics.Typeface.BOLD);badge.setBackground(Ui.rounded(this,0xCC101318,0,0,6));badge.setPadding(Ui.dp(this,8),Ui.dp(this,3),Ui.dp(this,8),Ui.dp(this,3));FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);bp.setMargins(0,Ui.dp(this,6),Ui.dp(this,6),0);art.addView(badge,bp);}
         header.addView(art,new LinearLayout.LayoutParams(Ui.dp(this,Ui.tv(this)?150:104),Ui.dp(this,Ui.tv(this)?220:156)));
         LinearLayout words=Ui.column(this);
         // 封面与右侧介绍之间留一段空：贴在一起时介绍的第一行像是从海报里长出来的，看着挤
@@ -64,7 +62,7 @@ public final class DetailActivity extends Activity {
         if(!film.category.isEmpty())tags.addView(Ui.tagPair(this,"类型",film.category));
         if(!film.year.isEmpty())tags.addView(Ui.tagPair(this,"年份",film.year));
         if(tags.getChildCount()>0){words.addView(tags);words.addView(Ui.gap(this,10));}
-        sourceLine=Ui.label(this,film.sourceName+" · "+film.remarks,13,Ui.ACCENT_DEEP);words.addView(sourceLine);words.addView(Ui.gap(this,14));
+        sourceLine=Ui.label(this,film.sourceName+" · "+film.remarks,13,Ui.ACCENT_LIGHT);words.addView(sourceLine);words.addView(Ui.gap(this,14));
         LinearLayout actions=Ui.row(this);
         Button play=Ui.primary(this,"立即播放",()->{if(selected.isEmpty())Ui.toast(this,"剧集正在加载，请稍候");else play(0);});actions.addView(play);
         // 初始焦点落在「立即播放」上，不能落在顶栏的返回箭头上 ——

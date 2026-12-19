@@ -16,20 +16,24 @@ import static org.junit.Assert.*;
 public class PlayerHoldTest {
 
     @Test
-    public void holdStepEscalatesInThreeStages() {
+    public void holdStepEscalatesInFiveStages() {
         assertEquals(5000, PlayerActivity.holdStep(0));
-        assertEquals(5000, PlayerActivity.holdStep(1499));
-        assertEquals(8000, PlayerActivity.holdStep(1500));
-        assertEquals(8000, PlayerActivity.holdStep(3999));
-        assertEquals(12000, PlayerActivity.holdStep(4000));
-        assertEquals(12000, PlayerActivity.holdStep(9000));
+        assertEquals(5000, PlayerActivity.holdStep(1199));
+        assertEquals(15000, PlayerActivity.holdStep(1200));
+        assertEquals(15000, PlayerActivity.holdStep(2499));
+        assertEquals(40000, PlayerActivity.holdStep(2500));
+        assertEquals(40000, PlayerActivity.holdStep(3999));
+        assertEquals(90000, PlayerActivity.holdStep(4000));
+        assertEquals(90000, PlayerActivity.holdStep(5999));
+        assertEquals(180000, PlayerActivity.holdStep(6000));
+        assertEquals(180000, PlayerActivity.holdStep(9000));
     }
 
     @Test
     public void holdIntervalTightensOnLongPress() {
-        assertEquals(200, PlayerActivity.holdInterval(0));
-        assertEquals(200, PlayerActivity.holdInterval(3999));
-        assertEquals(150, PlayerActivity.holdInterval(4000));
+        assertEquals(120, PlayerActivity.holdInterval(0));
+        assertEquals(120, PlayerActivity.holdInterval(3999));
+        assertEquals(100, PlayerActivity.holdInterval(4000));
     }
 
     /** 单次点按仍是 10 秒 —— 长按加速不能把点按的手感一起改了。 */

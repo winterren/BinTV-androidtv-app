@@ -39,11 +39,8 @@ import java.util.*;
 @androidx.media3.common.util.UnstableApi
 public final class PlayerActivity extends Activity {
     private ExoPlayer player;private PlayerView video;private Store store;private List<Catalog.Item> items=new ArrayList<>();private int index;
-    private FrameLayout root;private LinearLayout titleBar,panel;private TextView title,status,osd,clock;private SeekBar seek;private Button playButton,prevButton,nextButton;
-    // 电视端的两行控制区：上行是进度条，下行是按钮。
-    // 焦点要在两行之间搬，API 21 上没有 View.setNextFocusUp/Down（那是 API 26 才有的），
-    // 所以自己在 dispatchKeyEvent 里搬。
-    private LinearLayout tvProgRow,tvButtonRow;private Button titleBack;
+    private FrameLayout root;private LinearLayout titleBar,panel;private TextView title,titleMeta,wallClock,status,osd,clock;private SeekBar seek;private Button playButton,prevButton,nextButton,listButton,speedButton,favButton;
+    private LinearLayout tvProgRow,tvButtonRow,liveBadgeRow;private TextView liveBadgeText;private Button titleBack;
     // 电视端按钮行的焦点顺序表（从左到右）。左右键按这张表走，不依赖框架的几何搜索。
     private final List<Button> tvButtons=new ArrayList<>();
     // 播放时长（毫秒）。SeekBar 的刻度是 0~10000，这里存真实时长用来换算
@@ -100,33 +97,24 @@ public final class PlayerActivity extends Activity {
         video.setOnTouchListener(this::onVideoTouch);
         root.addView(video,new FrameLayout.LayoutParams(-1,-1));
 
-        // 扁平化之后不再有环境光渐变与胶片颗粒：两者都是装饰性图层，
-        // 扁平主题只保留画面本身 + 纯色块控制层。
-        osd=Ui.text(this,"",16);osd.setGravity(Gravity.CENTER);osd.setBackground(Ui.glass(0xCC12151A,0x26FFFFFF,20));osd.setTextColor(0xFFF2F4F3);osd.setVisibility(View.GONE);
+        osd=Ui.text(this,"",16);osd.setTypeface(null,android.graphics.Typeface.BOLD);osd.setGravity(Gravity.CENTER);
+        osd.setBackground(Ui.rounded(this,0xD8151920,0,0,999));
+        osd.setPadding(Ui.dp(this,22),Ui.dp(this,10),Ui.dp(this,22),Ui.dp(this,10));
+        osd.setTextColor(0xFFF3F5F7);osd.setVisibility(View.GONE);
         root.addView(osd,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
 
-        // 缓冲指示层：画面中央的转圈 + 「缓冲中…」。
-        //
-        // 为什么要有：播放中卡顿时画面是静止的，又没有提示，
-        // 用户只会以为应用死了（或者以为电视坏了）—— 这是最容易被当成故障的体验。
-        // 主流播放器都会在卡顿时给一个明确的加载提示。
         bufferView=buildBufferView();
         root.addView(bufferView,new FrameLayout.LayoutParams(-2,-2,Gravity.CENTER));
         bufferView.setVisibility(View.GONE);
 
-        // 标题栏：左上角一枚悬浮玻璃胶囊，而不是一整条贴边的横幅。
+        // 顶栏：全宽柔和影院顶部暗色渐变遮罩（参考 BT 播放器）
         titleBar=buildTitleBar();
-        FrameLayout.LayoutParams titleLp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
-        titleLp.setMargins(Ui.dp(this,14),Ui.dp(this,14),Ui.dp(this,14),0);
+        FrameLayout.LayoutParams titleLp=new FrameLayout.LayoutParams(-1,-2,Gravity.TOP);
         root.addView(titleBar,titleLp);titleBar.setVisibility(View.GONE);
 
-        // 控制区：底部悬浮的玻璃卡片，左右留边、底部留边，不再是贴着屏幕下沿的一条深色横条。
-        // 直接把卡片挂在 root 上、用 FrameLayout 的 margin 控制边距 —— 多包一层容器的话，
-        // 子节点的 bounds 坐标系会错位（相对父容器而不是相对 root），布局工具读到的位置全是错的。
+        // 底栏：全宽柔和影院底部暗幕渐变
         panel=buildPanel();
-        int side=Ui.dp(this,Ui.tv(this)?56:14);
         FrameLayout.LayoutParams panelLp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
-        panelLp.setMargins(side,0,side,Ui.dp(this,Ui.tv(this)?20:14));
         root.addView(panel,panelLp);panel.setVisibility(View.GONE);
     }
 
@@ -141,42 +129,46 @@ public final class PlayerActivity extends Activity {
      */
     private View buildBufferView(){
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setGravity(Gravity.CENTER);
-        box.setBackground(Ui.glass(0xCC12151A,0x26FFFFFF,0));
-        int pad=Ui.dp(this,18);box.setPadding(pad,pad,pad,pad);
+        box.setBackground(Ui.rounded(this,0xD8151920,0,0,16));
+        int pad=Ui.dp(this,20);box.setPadding(Ui.dp(this,26),pad,Ui.dp(this,26),pad);
         View ring=new View(this);
-        ring.setBackground(new Ui.RingDrawable(0xFF6FA9A2,Ui.dp(this,4)));
-        int size=Ui.dp(this,44);
+        ring.setBackground(new Ui.RingDrawable(Ui.ACCENT_LIGHT,Ui.dp(this,4)));
+        int size=Ui.dp(this,42);
         box.addView(ring,new LinearLayout.LayoutParams(size,size));
-        bufferLabel=Ui.text(this,"缓冲中…",14);bufferLabel.setTextColor(0xFFEDEFF1);
+        bufferLabel=Ui.text(this,"缓冲中…",14);bufferLabel.setTextColor(0xFFF2F4F8);
         LinearLayout.LayoutParams labelLp=new LinearLayout.LayoutParams(-2,-2);labelLp.topMargin=Ui.dp(this,10);
         box.addView(bufferLabel,labelLp);
-        // 转起来：直接对 View 的 rotation 做动画（不是 View.animate()，API 21 上那套有问题）
         android.animation.ObjectAnimator spin=android.animation.ObjectAnimator.ofFloat(ring,"rotation",0f,360f);
         spin.setDuration(900);spin.setRepeatCount(android.animation.ObjectAnimator.INFINITE);
         spin.setRepeatMode(android.animation.ObjectAnimator.RESTART);spin.start();
         return box;
     }
-    /**
-     * 顶栏：返回 + 标题。
-     *
-     * 两端结构一致，只是排版密度不同：
-     *   手机 —— 返回箭头 + 标题单行（字号小一点，标题占满剩余宽度）
-     *   电视 —— 返回箭头 + 标题（字号大一点，两端留白宽一点）
-     *
-     * 形态是一枚左上角的深色实色块：扁平化之后不再有半透明、发丝描边与大圆角。
-     * 不是一条贴边的横幅 —— 横幅会把画面上沿整条压住，而画面才是主角。
-     */
     private LinearLayout buildTitleBar(){
         LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackground(Ui.glass(0xB014171C,0x26FFFFFF,22));
-        bar.setPadding(Ui.dp(this,6),Ui.dp(this,4),Ui.dp(this,16),Ui.dp(this,4));
-        titleBack=darkIcon("back","返回上一页",this::finish);bar.addView(titleBack);
-        title=Ui.text(this,"",Ui.tv(this)?17:15);title.setTextColor(0xF2F5F5F7);title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        // 胶囊宽度是自适应的，标题必须自己封顶，否则长片名会把胶囊拉成一条横幅
-        title.setMaxWidth(Ui.dp(this,Ui.tv(this)?520:240));
-        LinearLayout.LayoutParams titleLp=new LinearLayout.LayoutParams(-2,-2);titleLp.setMargins(Ui.dp(this,8),0,0,0);bar.addView(title,titleLp);
+        GradientDrawable grad=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xDC0A0C10,0x660A0C10,0x000A0C10});
+        bar.setBackground(grad);
+        int side=Ui.dp(this,Ui.tv(this)?32:14);
+        bar.setPadding(side,Ui.dp(this,Ui.tv(this)?20:12),side,Ui.dp(this,Ui.tv(this)?28:18));
+        titleBack=darkIcon("back","返回上一页",this::finish,Ui.tv(this)?42:40);bar.addView(titleBack);
+        LinearLayout info=Ui.column(this);
+        title=Ui.label(this,"",Ui.tv(this)?19:16,0xFFF5F7FA);
+        title.setTypeface(null,android.graphics.Typeface.BOLD);
+        title.setSingleLine(true);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(title);
+        titleMeta=Ui.label(this,"",12,Ui.ACCENT_LIGHT);
+        titleMeta.setSingleLine(true);
+        info.addView(titleMeta);
+        LinearLayout.LayoutParams infoLp=new LinearLayout.LayoutParams(0,-2,1);
+        infoLp.setMargins(Ui.dp(this,14),0,Ui.dp(this,14),0);
+        bar.addView(info,infoLp);
+        if(Ui.tv(this)){
+            wallClock=Ui.label(this,nowTime(),18,0xE6F5F7FA);
+            wallClock.setTypeface(null,android.graphics.Typeface.BOLD);
+            bar.addView(wallClock);
+        }
         return bar;
     }
+    private static String nowTime(){return new java.text.SimpleDateFormat("HH:mm",Locale.getDefault()).format(new Date());}
 
     // ================= 控制区 =================
     /**
@@ -191,12 +183,11 @@ public final class PlayerActivity extends Activity {
      */
     private LinearLayout buildPanel(){
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
-        // 扁平化的控制条：纯深色实色块，直角、无描边、无投影。
-        // 播放页保持深色（视频观看需要沉浸感），但不再有「磨砂玻璃」那一套装饰。
-        box.setBackground(Ui.glass(0xB3171A20,0x24FFFFFF,Ui.tv(this)?22:20));
-        int pad=Ui.dp(this,Ui.tv(this)?16:14);
-        box.setPadding(pad,Ui.dp(this,Ui.tv(this)?12:10),pad,Ui.dp(this,Ui.tv(this)?12:10));
-        status=Ui.text(this,"",13);status.setTextColor(0xCCEDEFF1);status.setVisibility(View.GONE);box.addView(status);
+        GradientDrawable grad=new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,new int[]{0xEC0A0C10,0xB80A0C10,0x000A0C10});
+        box.setBackground(grad);
+        int side=Ui.dp(this,Ui.tv(this)?36:14);
+        box.setPadding(side,Ui.dp(this,Ui.tv(this)?36:22),side,Ui.dp(this,Ui.tv(this)?20:14));
+        status=Ui.label(this,"",13,0xE6F2F4F8);status.setPadding(0,0,0,Ui.dp(this,8));status.setVisibility(View.GONE);box.addView(status);
         if(Ui.tv(this))buildTvPanel(box);else buildPhonePanel(box);
         return box;
     }
@@ -236,8 +227,10 @@ public final class PlayerActivity extends Activity {
      * 重试 = 重新连接当前这条流。
      */
     private void addErrorActions(LinearLayout row){
-        retryButton=darkIcon("retry","重试",this::prepare);retryButton.setVisibility(View.GONE);row.addView(retryButton);
-        lineButton=darkIcon("swap","换线路",this::finish);lineButton.setVisibility(View.GONE);row.addView(lineButton);
+        retryButton=Ui.tv(this)?darkPill("retry","重试",this::prepare):darkIcon("retry","重试",this::prepare);
+        retryButton.setVisibility(View.GONE);row.addView(retryButton);
+        lineButton=Ui.tv(this)?darkPill("swap","换线路",this::finish):darkIcon("swap","换线路",this::finish);
+        lineButton.setVisibility(View.GONE);row.addView(lineButton);
     }
     /** 出错时显示两个动作键。 */
     private void showErrorActions(){if(retryButton!=null)retryButton.setVisibility(View.VISIBLE);if(lineButton!=null)lineButton.setVisibility(View.VISIBLE);}
@@ -260,48 +253,57 @@ public final class PlayerActivity extends Activity {
      * （按住连续加速），功能键那一行则一路畅通。
      */
     private void buildTvPanel(LinearLayout box){
-        // ——— 上行：进度 ———
+        // ——— 直播状态胶囊（仅直播时显示，替代无意义的进度条） ———
+        liveBadgeRow=new LinearLayout(this);liveBadgeRow.setOrientation(LinearLayout.HORIZONTAL);liveBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
+        liveBadgeRow.setPadding(0,0,0,Ui.dp(this,10));
+        TextView dot=Ui.label(this,"● LIVE",12,Ui.ON_ACCENT);
+        dot.setTypeface(null,android.graphics.Typeface.BOLD);
+        dot.setBackground(Ui.rounded(this,Ui.ACCENT,0,0,999));
+        dot.setPadding(Ui.dp(this,10),Ui.dp(this,3),Ui.dp(this,10),Ui.dp(this,3));
+        liveBadgeRow.addView(dot);
+        liveBadgeText=Ui.label(this,"",13,0xCCF2F4F8);
+        liveBadgeText.setPadding(Ui.dp(this,10),0,0,0);
+        liveBadgeRow.addView(liveBadgeText);
+        liveBadgeRow.setVisibility(View.GONE);
+        box.addView(liveBadgeRow);
+
+        // ——— 上行：影院进度条 ———
         LinearLayout prog=new LinearLayout(this);prog.setOrientation(LinearLayout.HORIZONTAL);prog.setGravity(Gravity.CENTER_VERTICAL);
         tvProgRow=prog;
-        clock=Ui.text(this,"00:00",12);clock.setTextColor(0xB3EDEFF1);
-        LinearLayout.LayoutParams clockLp=new LinearLayout.LayoutParams(-2,-2);clockLp.setMargins(0,0,Ui.dp(this,8),0);prog.addView(clock,clockLp);
+        clock=Ui.label(this,"00:00",14,0xFFF2F4F8);clock.setTypeface(null,android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams clockLp=new LinearLayout.LayoutParams(-2,-2);clockLp.setMargins(0,0,Ui.dp(this,12),0);prog.addView(clock,clockLp);
         seek=new SeekBar(this);seek.setMax(10000);seek.setProgressDrawable(progressDrawable());seek.setThumb(thumbDrawable());seek.setKeyProgressIncrement(100);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){@Override public void onProgressChanged(SeekBar sb,int value,boolean fromUser){if(fromUser)clock.setText(fmt(toMs(value)));}@Override public void onStartTrackingTouch(SeekBar sb){dragging=true;}@Override public void onStopTrackingTouch(SeekBar sb){dragging=false;if(player!=null&&durationMs>0)player.seekTo(toMs(sb.getProgress()));}});
-        // 进度条在电视上要能拿到焦点（否则遥控器根本没地方调进度）。
-        // 电视可能仍处于 touch mode，focusableInTouchMode 不开的话
-        // requestFocus 会静默失败 —— 焦点根本搬不过来。
         Ui.focusable(seek,this);
         seek.setOnFocusChangeListener((v,focused)->{
-            // ProgressBar 不会把焦点状态同步给 thumb，这里手动换一次，
-            // 焦点态的滑块明显更大更亮，电视上一眼能看出焦点在进度条上。
             try{((SeekBar)v).setThumb(thumbDrawable(focused));}catch(Throwable ignore){}
-            if(focused)showOsd("← → 快进快退 · ↓ 回到按钮");
         });
-        prog.addView(seek,new LinearLayout.LayoutParams(0,Ui.dp(this,30),1));
-        TextView total=Ui.text(this,"00:00",12);total.setTextColor(0x99EDEFF1);
-        LinearLayout.LayoutParams totalLp=new LinearLayout.LayoutParams(-2,-2);totalLp.setMargins(Ui.dp(this,8),0,0,0);prog.addView(total,totalLp);total.setTag("total");
+        prog.addView(seek,new LinearLayout.LayoutParams(0,Ui.dp(this,34),1));
+        TextView total=Ui.label(this,"00:00",14,0xB3F2F4F8);
+        LinearLayout.LayoutParams totalLp=new LinearLayout.LayoutParams(-2,-2);totalLp.setMargins(Ui.dp(this,12),0,0,0);prog.addView(total,totalLp);total.setTag("total");
         box.addView(prog);
+        box.addView(Ui.gap(this,8));
 
-        // ——— 下行：按钮 ———
+        // ——— 下行：BT 风格圆角胶囊按钮（图标 + 中文短标签，无白框） ———
         LinearLayout bar=new LinearLayout(this);bar.setOrientation(LinearLayout.HORIZONTAL);bar.setGravity(Gravity.CENTER_VERTICAL);
         tvButtonRow=bar;
-        prevButton=darkIcon("prev","上一集",()->change(-1));bar.addView(prevButton);
-        playButton=darkIcon("play","播放",this::togglePlay);bar.addView(playButton);
-        nextButton=darkIcon("next","下一集",()->change(1));bar.addView(nextButton);
-        // 中间留白：把右边的功能键推到面板右端，和桌面端「控件聚成一组」一个思路
+        prevButton=darkPill("prev","上一集",()->change(-1));bar.addView(prevButton);
+        playButton=darkPill("play","播放",this::togglePlay);bar.addView(playButton);
+        nextButton=darkPill("next","下一集",()->change(1));bar.addView(nextButton);
         View spacer=new View(this);bar.addView(spacer,new LinearLayout.LayoutParams(0,1,1));
 
-        // 右侧功能键：只留电视上真正常用的（选集 / 倍速 / 画面 / 收藏），其余收进「更多」弹层
-        bar.addView(darkIcon("list","选集",this::pickEpisode));
-        bar.addView(darkIcon("speed","倍速",this::pickSpeed));
-        bar.addView(darkIcon("aspect","画面比例",this::pickRatio));
-        bar.addView(darkIcon("star","收藏",this::toggleFavorite));
+        listButton=darkPill("list","选集",this::pickEpisode);bar.addView(listButton);
+        speedButton=darkPill("speed","1.0×",this::pickSpeed);bar.addView(speedButton);
+        bar.addView(darkPill("aspect","画面",this::pickRatio));
+        favButton=darkPill("star","收藏",this::toggleFavorite);bar.addView(favButton);
         addErrorActions(bar);
         box.addView(bar);
 
-        // 按钮行的左右焦点顺序：自己排一张表，不依赖框架的几何搜索。
-        // 框架的搜索在中间插了留白之后表现不稳定（会跳位或者走不出去），
-        // 而「焦点卡住走不到后面的按钮」正是这次要修的问题，不能再交给它。
+        // 底部极简快捷键提示
+        TextView tip=Ui.label(this,"← → 快进快退（长按加速）  ·  确定 暂停/播放  ·  菜单 选集  ·  频道键 切台",11,0x80E5E9F0);
+        tip.setPadding(Ui.dp(this,4),Ui.dp(this,10),0,0);
+        box.addView(tip);
+
         tvButtons.clear();
         for(int n=0;n<bar.getChildCount();n++){
             View child=bar.getChildAt(n);
@@ -309,8 +311,36 @@ public final class PlayerActivity extends Activity {
         }
     }
 
-    /** 收藏开关：图标点亮 + 文案反馈。 */
-    private void toggleFavorite(){if(items.isEmpty())return;store.toggleFavorite(items.get(index));Ui.toast(this,store.favorite(items.get(index))?"已收藏":"已取消收藏");}
+    private void toggleFavorite(){
+        if(items.isEmpty())return;
+        store.toggleFavorite(items.get(index));
+        boolean faved=store.favorite(items.get(index));
+        syncFavButton();
+        Ui.toast(this,faved?"已加入收藏":"已取消收藏");
+    }
+    private void syncFavButton(){
+        if(favButton==null||items.isEmpty())return;
+        boolean faved=store.favorite(items.get(index));
+        favButton.setText(faved?"已收藏":"收藏");
+    }
+
+    /** BT 风格圆角图文胶囊按钮：常态柔和半透深灰、聚焦纯粹翡翠绿实心（无白框）。 */
+    private Button darkPill(String key,String label,Runnable run){
+        Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(13);b.setSingleLine(true);
+        b.setTextColor(0xFFF2F4F8);b.setTypeface(null,android.graphics.Typeface.BOLD);
+        b.setMinHeight(Ui.dp(this,42));b.setPadding(Ui.dp(this,14),0,Ui.dp(this,16),0);
+        final NavIcon icon=new NavIcon(key,Ui.dp(this,18),0xFFF2F4F8);icon.setBounds(0,0,Ui.dp(this,18),Ui.dp(this,18));
+        b.setCompoundDrawables(icon,null,null,null);b.setCompoundDrawablePadding(Ui.dp(this,6));
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        b.setBackground(darkState());
+        b.setContentDescription(label);Ui.focusable(b,this);b.setOnClickListener(v->run.run());
+        b.setOnFocusChangeListener((v,focused)->icon.setColor(0xFFFFFFFF));
+        if(android.os.Build.VERSION.SDK_INT>=21)b.setStateListAnimator(null);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,Ui.dp(this,42));
+        lp.setMargins(Ui.dp(this,4),Ui.dp(this,2),Ui.dp(this,4),Ui.dp(this,2));
+        b.setLayoutParams(lp);
+        return b;
+    }
 
     /**
      * 深底图标按钮：白色线性图标 + 直角深色底，聚焦时换成青绿实色块。
@@ -346,8 +376,10 @@ public final class PlayerActivity extends Activity {
      */
     private android.graphics.drawable.Drawable darkState(){
         android.graphics.drawable.StateListDrawable s=new android.graphics.drawable.StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},flat(Ui.ACCENT));
-        s.addState(new int[]{},flat(0xFF2A2F37));return s;
+        s.addState(new int[]{android.R.attr.state_focused},Ui.rounded(this,Ui.ACCENT,0,0,12));
+        s.addState(new int[]{android.R.attr.state_pressed},Ui.rounded(this,Ui.ACCENT_DEEP,0,0,12));
+        s.addState(new int[]{},Ui.rounded(this,0x2EFFFFFF,0,0,12));
+        return s;
     }
     /** 回首页：复用栈里的主界面实例，不重建（重建会丢掉当前浏览位置） */
     private void goHome(){Intent intent=new Intent(this,MainActivity.class);intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);startActivity(intent);finish();}
@@ -359,8 +391,8 @@ public final class PlayerActivity extends Activity {
      * seekbar 的 progress 直接当作 level 传下去，所以 max 取 10000 裁剪比例才准。
      */
     private Drawable progressDrawable(){
-        android.graphics.drawable.ClipDrawable clip=new android.graphics.drawable.ClipDrawable(new Ui.BarDrawable(Ui.ACCENT,Ui.ACCENT_LIGHT,Ui.dp(this,3)),android.view.Gravity.START,android.graphics.drawable.ClipDrawable.HORIZONTAL);
-        LayerDrawable l=new LayerDrawable(new Drawable[]{new Ui.TrackDrawable(0x1FFFFFFF,Ui.dp(this,3)),clip});
+        android.graphics.drawable.ClipDrawable clip=new android.graphics.drawable.ClipDrawable(new Ui.BarDrawable(Ui.ACCENT,Ui.ACCENT_LIGHT,Ui.dp(this,4)),android.view.Gravity.START,android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        LayerDrawable l=new LayerDrawable(new Drawable[]{new Ui.TrackDrawable(0x33FFFFFF,Ui.dp(this,4)),clip});
         l.setId(0,android.R.id.background);l.setId(1,android.R.id.progress);
         return l;
     }
@@ -397,17 +429,38 @@ public final class PlayerActivity extends Activity {
     /** 播放 / 暂停图标跟随播放状态切换。 */
     private void syncPlayIcon(boolean playing){
         if(playButton==null)return;
-        NavIcon icon=new NavIcon(playing?"pause":"play",Ui.dp(this,22),0xFFF2F4F3);icon.setBounds(0,0,Ui.dp(this,22),Ui.dp(this,22));
+        int sz=Ui.dp(this,Ui.tv(this)?18:22);
+        NavIcon icon=new NavIcon(playing?"pause":"play",sz,0xFFF2F4F8);icon.setBounds(0,0,sz,sz);
         playButton.setCompoundDrawables(icon,null,null,null);
+        if(Ui.tv(this))playButton.setText(playing?"暂停":"播放");
         playButton.setContentDescription(playing?"暂停":"播放");
     }
     private void prepare(){
         if(items.isEmpty())return;
-        // 切集 / 重连时把长按快进收掉：否则旧的定时器会继续在新的一集上乱跳
         endHoldSeek();
-        // 播放头位置也归零重来：新的一集从 0 开始，拿上一集末尾的位置去比没有意义
         lastPosition=-1L;
-        hideErrorActions();Catalog.Item item=items.get(index);title.setText(item.title+" · "+(index+1)+"/"+items.size());
+        hideErrorActions();
+        Catalog.Item item=items.get(index);
+        title.setText(item.title);
+        if(titleMeta!=null){
+            String meta=item.live
+                    ? ("● 直播" + (item.group.isEmpty()?"":" · "+item.group) + " · "+(index+1)+"/"+items.size())
+                    : ((item.sourceName.isEmpty()?"点播":item.sourceName) + " · 第 "+(index+1)+"/"+items.size()+" 集");
+            titleMeta.setText(meta);
+        }
+        if(wallClock!=null)wallClock.setText(nowTime());
+        if(Ui.tv(this)){
+            if(prevButton!=null)prevButton.setText(item.live?"上一台":"上一集");
+            if(nextButton!=null)nextButton.setText(item.live?"下一台":"下一集");
+            if(listButton!=null)listButton.setText(item.live?"频道":"选集");
+            if(speedButton!=null)speedButton.setVisibility(item.live?View.GONE:View.VISIBLE);
+            if(tvProgRow!=null)tvProgRow.setVisibility(item.live?View.GONE:View.VISIBLE);
+            if(liveBadgeRow!=null){
+                liveBadgeRow.setVisibility(item.live?View.VISIBLE:View.GONE);
+                if(liveBadgeText!=null)liveBadgeText.setText(item.sourceName.isEmpty()?"正在直播":item.sourceName);
+            }
+            syncFavButton();
+        }
         if(prevButton!=null)prevButton.setContentDescription(item.live?"上一台":"上一集");
         if(nextButton!=null)nextButton.setContentDescription(item.live?"下一台":"下一集");
         setStatus("正在连接…");
@@ -532,7 +585,7 @@ public final class PlayerActivity extends Activity {
         if (!locked && !connecting) setStatus("");
     }
 
-    private void showTitle(){if(titleOn&&titleVisible())return;titleOn=true;titleBar.setAlpha(0f);titleBar.setVisibility(View.VISIBLE);Ui.fade(titleBar,1f,220,null);ui.removeCallbacks(hideTitleTask);ui.postDelayed(hideTitleTask,2800);}
+    private void showTitle(){if(wallClock!=null)wallClock.setText(nowTime());if(titleOn&&titleVisible())return;titleOn=true;titleBar.setAlpha(0f);titleBar.setVisibility(View.VISIBLE);Ui.fade(titleBar,1f,220,null);ui.removeCallbacks(hideTitleTask);ui.postDelayed(hideTitleTask,2800);}
     private void hideTitle(){
         // 焦点停在返回键上时不收标题栏 —— 遥控器用户按 UP 走到返回键，
         // 标题条却自己消失了，焦点就丢了，按 BACK 也回不到上一层。
@@ -587,18 +640,11 @@ public final class PlayerActivity extends Activity {
     }
     /** 电视端：把焦点交给进度条（遥控器最常用的操作是调进度，不是按暂停）。 */
     private void focusTvSeek(){
-        if(!Ui.tv(this)||seek==null)return;
-        // 长按加速期间不要反复弹这条提示（面板被唤回时会走这里）
-        if(requestTvFocus(seek)){if(holdDir==0)showOsd("← → 快进快退 · ↓ 回到按钮");logFocus("seek");return;}
-        // 进度条拿不到焦点就退到播放键 —— 焦点绝不能空着。
-        // 空焦点会让所有方向键都落空：moveButtonFocus 找不到起点就返回 false，
-        // moveFocusUp/Down 也直接返回 false，最后交给框架的默认焦点搜索，
-        // 在这套两行面板的布局里它多半什么也找不到 —— 用户看到的就是「按什么都没反应」，
-        // 只能靠返回键收起控制区再唤出，焦点才回来。
+        if(!Ui.tv(this))return;
+        boolean canSeek=seek!=null&&tvProgRow!=null&&tvProgRow.getVisibility()==View.VISIBLE;
+        if(canSeek&&requestTvFocus(seek)){logFocus("seek");return;}
         if(requestTvFocus(playButton)){logFocus("play");return;}
-        // 刚把面板从 GONE 切回 VISIBLE 时，进度条可能还没完成布局，
-        // 这时候 requestFocus 会失败 —— 补一次延迟请求，焦点才真的落上去。
-        ui.post(()->{if(!requestTvFocus(seek))requestTvFocus(playButton);logFocus("retry");});
+        ui.post(()->{if(!(canSeek&&requestTvFocus(seek)))requestTvFocus(playButton);logFocus("retry");});
     }
     /**
      * 焦点状态日志。
@@ -652,10 +698,10 @@ public final class PlayerActivity extends Activity {
     private boolean titleVisible(){return titleBar.getVisibility()==View.VISIBLE&&titleBar.getAlpha()>0f;}
     private void showOsd(String text){osdOn=true;osd.setText(text);osd.setVisibility(View.VISIBLE);osd.setAlpha(1f);ui.removeCallbacks(hideOsdTask);ui.postDelayed(hideOsdTask,1500);}
     private void refreshProgress(){
+        if(wallClock!=null)wallClock.setText(nowTime());
         if(player==null)return;long d=player.getDuration(),p=player.getCurrentPosition();
         durationMs=d>0?d:0;
-        // SeekBar 刻度固定 0~10000（ClipDrawable 按 level/10000 裁剪），这里换算成毫秒比例
-        if(!dragging){seek.setProgress(d>0?(int)Math.max(0,Math.min(10000L,p*10000L/d)):0);clock.setText(fmt(p));setTotal(d);}
+        if(!dragging&&holdDir==0){seek.setProgress(d>0?(int)Math.max(0,Math.min(10000L,p*10000L/d)):0);clock.setText(fmt(p));setTotal(d);}
     }
     /** SeekBar 刻度（0~10000）换算回毫秒。 */
     private long toMs(int value){return durationMs>0?Math.max(0,Math.min(durationMs,value*durationMs/10000L)):0L;}
@@ -795,59 +841,100 @@ public final class PlayerActivity extends Activity {
      * 用自己的定时器而不是系统的按键重复：不同电视 ROM 的重复速率差得很远，
      * 系统重复在某些机器上要么太快（一下跳掉几分钟）要么根本不触发。
      */
-    private int holdDir;private long holdSince;private int holdTier;
+    /**
+     * 前慢后快非线性长按快进 / 快退（虚拟预览游标 + 松手精准落点）：
+     *
+     *   - 点按一下：精准 ±10 秒
+     *   - 按住 0~1.2s（1档·微调）：每 120ms 走 5s（~42秒/秒）
+     *   - 按住 1.2~2.5s（2档·中速）：每 120ms 走 15s（~2分钟/秒）
+     *   - 按住 2.5~4.0s（3档·快速）：每 120ms 走 40s（~5.5分钟/秒）
+     *   - 按住 4.0~6.0s（4档·极速）：每 100ms 走 90s（~15分钟/秒）
+     *   - 按住 6.0s+（5档·飞跃）：每 100ms 走 180s（~30分钟/秒，6~7秒即可丝滑跨过 50 分钟）
+     *
+     * 长按期间只丝滑更新进度条与目标时间预览，不频繁打断网络解码器；松手瞬间一次性精准 seekTo。
+     */
+    private int holdDir;private long holdSince,holdStartMs,holdTargetMs;
     private final Runnable holdTask=new Runnable(){@Override public void run(){
-        if(holdDir==0)return;
+        if(holdDir==0||player==null)return;
         long held=SystemClock.uptimeMillis()-holdSince;
-        // 档位跳变时提示一次，让用户知道「越按越快」已经生效
-        int tier=held<1500?2:held<4000?4:8;
-        if(tier!=holdTier){holdTier=tier;showOsd("加速 ×"+tier);}
-        // 长按期间控制区必须留在屏幕上，两个原因：
-        //   1) 控制区一旦被空闲计时隐藏，焦点会跟着面板一起被摘走，
-        //      松手那个 ACTION_UP 就再也走不到 endHoldSeek，定时器会一路快进到片尾
-        //      （这是实测出来的 bug：按住 8 秒后工具栏消失，松手还在快）；
-        //   2) 用户按住快进时本来就要看着进度条在动。
-        // 每跳都重排一次空闲计时，计时永远到不了 8 秒 —— 面板就常驻到松手为止，
-        // 松手后再按正常节奏淡出。这跟主流播放器（B 站 / 爱奇艺 / YouTube）一致。
+        long d=durationMs>0?durationMs:Math.max(0,player.getDuration());
+        int step=holdStep(held,d);
+        int tier=holdTierOf(held);
         scheduleHidePanel();
         if(panel==null||panel.getVisibility()!=View.VISIBLE)showPanel(false);
-        seekQuiet(holdDir*holdStep(held));
-        if(holdDir!=0)ui.postDelayed(this,holdInterval(held));
+        advancePreview(holdDir*(long)step,d,tier);
+        if(holdDir!=0&&!holdReachedBoundary(holdTargetMs,d,holdDir)){
+            ui.postDelayed(this,holdInterval(held));
+        }
     }};
-    private void beginHoldSeek(int dir){holdDir=dir;holdSince=SystemClock.uptimeMillis();holdTier=0;seekQuiet(dir*10000);ui.removeCallbacks(holdTask);ui.postDelayed(holdTask,200);}
-    /**
-     * 长按加速的档位（按住时长 → 这一跳走多少毫秒）。
-     *
-     * 纯计算，抽出来是为了能写单测：这几档数字是「长按比点按快多少」的全部依据，
-     * 靠手测遥控器既难稳定复现，也说不清到底快了几倍。
-     */
-    static int holdStep(long held){return held<1500?5000:held<4000?8000:12000;}
-    /** 长按加速的间隔（毫秒）：按住越久，跳得越密。 */
-    static long holdInterval(long held){return held<4000?200:150;}
-    /**
-     * 长按快进顶到片尾时是否该停。
-     *
-     * 一直往下跳只会把播放位置钉在片尾，画面看着像卡住 —— 该停就停。
-     * 留 500ms 的余量，免得差最后一点就判定为到底了。
-     */
+    private void beginHoldSeek(int dir){
+        if(player==null||live())return;
+        if(holdDir==dir)return;
+        long d=player.getDuration();
+        durationMs=d>0?d:0;
+        holdDir=dir;
+        holdSince=SystemClock.uptimeMillis();
+        holdStartMs=Math.max(0,player.getCurrentPosition());
+        holdTargetMs=holdStartMs;
+        // 按下瞬间先走 10 秒预览（短按松手即精准跳 10 秒）
+        advancePreview(dir*10000L,durationMs,1);
+        ui.removeCallbacks(holdTask);
+        // 停顿 260ms 区分「单次点按」与「长按持续拖拽」
+        ui.postDelayed(holdTask,260);
+    }
+    private void advancePreview(long deltaMs,long d,int tier){
+        long next=Math.max(0,holdTargetMs+deltaMs);
+        if(d>0)next=Math.min(next,Math.max(0,d-500));
+        holdTargetMs=next;
+        if(clock!=null)clock.setText(fmt(holdTargetMs));
+        if(seek!=null&&d>0)seek.setProgress((int)Math.max(0,Math.min(10000L,holdTargetMs*10000L/d)));
+        long diff=holdTargetMs-holdStartMs;
+        String sign=diff>=0?"+":"-";
+        String arrow=holdDir>0?"⏩ ":"⏪ ";
+        String tierTag=tier>1?" · ×"+tier:"";
+        showOsd(arrow+fmt(holdTargetMs)+(d>0?" / "+fmt(d):"")+"  ("+sign+fmt(Math.abs(diff))+tierTag+")");
+    }
+    static int holdStep(long held){return holdStep(held,0);}
+    static int holdStep(long held,long durationMs){
+        int step;
+        if(held<1200)step=5000;
+        else if(held<2500)step=15000;
+        else if(held<4000)step=40000;
+        else if(held<6000)step=90000;
+        else step=180000;
+        // 短视频防过冲：单跳最多不超过总时长的 1/20（最低保留 5 秒）
+        if(durationMs>0){
+            long cap=Math.max(5000L,durationMs/20L);
+            if(step>cap)step=(int)cap;
+        }
+        return step;
+    }
+    static int holdTierOf(long held){
+        if(held<1200)return 1;
+        if(held<2500)return 2;
+        if(held<4000)return 3;
+        if(held<6000)return 4;
+        return 5;
+    }
+    static long holdInterval(long held){return held<4000?120L:100L;}
     static boolean holdReachedEnd(long position,long duration){return duration>0&&position>=duration-500;}
+    static boolean holdReachedBoundary(long position,long duration,int dir){
+        return dir>0?holdReachedEnd(position,duration):position<=0;
+    }
     private void endHoldSeek(){
         if(holdDir==0)return;
-        holdDir=0;ui.removeCallbacks(holdTask);
-        // 松手后面板回到正常的淡出节奏
+        long target=holdTargetMs;
+        holdDir=0;
+        ui.removeCallbacks(holdTask);
         scheduleHidePanel();
-        if(player!=null){long d=player.getDuration();showOsd(fmt(player.getCurrentPosition())+(d>0?" / "+fmt(d):""));}
-    }
-    /** 只 seek，不弹提示 —— 连续快进时每 200ms 弹一次提示会糊满屏幕。 */
-    private void seekQuiet(long ms){
-        if(player==null)return;
-        long d=player.getDuration(),p=player.getCurrentPosition();
-        long t=Math.max(0,p+ms);if(d>0)t=Math.min(t,d);
-        player.seekTo(t);
-        if(clock!=null)clock.setText(fmt(t));
-        android.util.Log.i("LibreTV-Player","seek "+(t-p)+"ms -> "+t+"/"+d);
-        // 顶到片尾就收手，别一路钉在片尾
-        if(holdDir!=0&&holdReachedEnd(t,d))endHoldSeek();
+        if(player!=null){
+            player.seekTo(target);
+            long d=player.getDuration();
+            if(clock!=null)clock.setText(fmt(target));
+            if(seek!=null&&d>0)seek.setProgress((int)Math.max(0,Math.min(10000L,target*10000L/d)));
+            showOsd(fmt(target)+(d>0?" / "+fmt(d):""));
+            android.util.Log.i("LibreTV-Player","preview-seek commit -> "+target+"/"+d);
+        }
     }
     private static String fmt(long ms){if(ms<0)return "--:--";long s=ms/1000;long h=s/3600,m=(s/60)%60,x=s%60;return h>0?String.format(Locale.getDefault(),"%d:%02d:%02d",h,m,x):String.format(Locale.getDefault(),"%02d:%02d",m,x);}
 
@@ -855,7 +942,7 @@ public final class PlayerActivity extends Activity {
     // 和播放页的深色沉浸完全是两套东西，焦点反馈也不统一。
     private void pickEpisode(){String[] labels=new String[items.size()];for(int n=0;n<labels.length;n++)labels[n]=items.get(n).title;UiDialog.list(this,"选集",labels,index,n->{save();index=n;resume=store.position(items.get(index).url);prepare();});}
     // 当前倍速自己记一份：media3 这个版本的 ExoPlayer 没有 getPlaybackSpeed()，读不到当前值
-    private void pickSpeed(){final float[] speeds={.75f,1f,1.25f,1.5f,2f};String[] labels={"0.75×","1.0×","1.25×","1.5×","2.0×"};int checked=1;for(int n=0;n<speeds.length;n++)if(Math.abs(playbackSpeed-speeds[n])<0.01f)checked=n;UiDialog.list(this,"播放速度",labels,checked,n->{playbackSpeed=speeds[n];if(player!=null)player.setPlaybackSpeed(playbackSpeed);});}
+    private void pickSpeed(){final float[] speeds={.75f,1f,1.25f,1.5f,2f};String[] labels={"0.75×","1.0×","1.25×","1.5×","2.0×"};int checked=1;for(int n=0;n<speeds.length;n++)if(Math.abs(playbackSpeed-speeds[n])<0.01f)checked=n;UiDialog.list(this,"播放速度",labels,checked,n->{playbackSpeed=speeds[n];if(player!=null)player.setPlaybackSpeed(playbackSpeed);if(speedButton!=null)speedButton.setText(labels[n]);});}
     private void pickRatio(){String[] labels={"适应屏幕","填满屏幕","裁切放大"};UiDialog.list(this,"画面显示",labels,-1,n->video.setResizeMode(new int[]{androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM}[n]));}
     private void save(){if(player!=null&&!items.isEmpty()){resume=player.getCurrentPosition();autoplay=player.getPlayWhenReady();store.remember(items.get(index),resume);}}
     private void change(int delta){int next=index+delta;if(next<0||next>=items.size()){Ui.toast(this,"没有更多剧集");return;}save();index=next;resume=store.position(items.get(index).url);autoplay=true;prepare();}
@@ -894,20 +981,17 @@ public final class PlayerActivity extends Activity {
         if(!shown&&event.getAction()==KeyEvent.ACTION_DOWN){switch(event.getKeyCode()){
             case KeyEvent.KEYCODE_DPAD_CENTER:case KeyEvent.KEYCODE_ENTER:case KeyEvent.KEYCODE_SPACE:togglePlay();return true;
             case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_DPAD_RIGHT:{
+                if(live()){showPanel(false);return true;}
                 int dir=event.getKeyCode()==KeyEvent.KEYCODE_DPAD_RIGHT?1:-1;
                 if(Ui.tv(this)){
-                    // 电视端：先把控制区唤回。
-                    // 用户按了快进，就得看得见进度条在动、时间码在跳 ——
-                    // 只弹一行提示的话，画面看起来什么都没发生。
-                    // 唤回后焦点落在进度条上，按住不放就是连续加速
-                    //（松手由下面 ACTION_UP 的分支收尾）。
                     showPanel(false);
-                    beginHoldSeek(dir);
+                    if(event.getRepeatCount()==0)beginHoldSeek(dir);
                     return true;
                 }
                 seekBy(dir*10000);return true;
             }
-            case KeyEvent.KEYCODE_DPAD_UP:case KeyEvent.KEYCODE_DPAD_DOWN:case KeyEvent.KEYCODE_MENU:showPanel(false);return true;
+            case KeyEvent.KEYCODE_DPAD_UP:case KeyEvent.KEYCODE_DPAD_DOWN:showPanel(false);return true;
+            case KeyEvent.KEYCODE_MENU:pickEpisode();return true;
         }}
         // 电视端：控制区是两行（上行进度条 / 下行按钮），
         // 左右键由焦点系统在各行的按钮之间移动，
@@ -1013,20 +1097,17 @@ public final class PlayerActivity extends Activity {
             return false;
         }
         if(tvButtonRow!=null&&isDescendantOf(f,tvButtonRow)){
-            if(seek!=null&&seek.requestFocus())return true;
+            if(seek!=null&&tvProgRow!=null&&tvProgRow.getVisibility()==View.VISIBLE&&seek.requestFocus())return true;
+            if(titleBack!=null&&titleVisible()&&titleBack.requestFocus())return true;
         }
         return false;
     }
-    /**
-     * 电视端：焦点往下搬。
-     *
-     * 标题栏返回键 → 进度条；进度条 → 按钮行（播放键）。
-     */
     private boolean moveFocusDown(){
         View f=focused();
         if(f==null)return false;
         if(f==titleBack){
-            if(seek!=null&&seek.requestFocus())return true;
+            if(seek!=null&&tvProgRow!=null&&tvProgRow.getVisibility()==View.VISIBLE&&seek.requestFocus())return true;
+            if(playButton!=null&&playButton.requestFocus())return true;
             return false;
         }
         if(f==seek){

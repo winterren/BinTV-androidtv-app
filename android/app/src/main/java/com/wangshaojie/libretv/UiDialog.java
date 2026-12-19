@@ -62,8 +62,9 @@ final class UiDialog {
         if (message != null && !message.isEmpty()) body.addView(Ui.label(a, message, 14, Ui.MUTED));
         body.addView(Ui.gap(a, 20));
         final Dialog[] holder = new Dialog[1];
-        Button cancel = Ui.outline(a, cancelLabel, () -> {});
-        Button confirm = Ui.primary(a, confirmLabel, () -> {});
+        boolean danger = confirmLabel != null && (confirmLabel.contains("退出") || confirmLabel.contains("删除") || confirmLabel.contains("清空") || confirmLabel.contains("停止"));
+        Button cancel = Ui.dialogButton(a, cancelLabel, false, () -> {});
+        Button confirm = Ui.dialogButton(a, confirmLabel, danger, () -> {});
         LinearLayout row = Ui.row(a);
         row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         row.addView(cancel);
@@ -82,7 +83,7 @@ final class UiDialog {
         if (text != null && !text.isEmpty()) body.addView(Ui.label(a, text, 14, Ui.MUTED));
         body.addView(Ui.gap(a, 20));
         final Dialog[] holder = new Dialog[1];
-        Button ok = Ui.primary(a, "知道了", () -> {});
+        Button ok = Ui.dialogButton(a, "知道了", false, () -> {});
         LinearLayout row = Ui.row(a);
         row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         row.addView(ok);
@@ -135,7 +136,7 @@ final class UiDialog {
             body.addView(column, new LinearLayout.LayoutParams(-1, -2));
         }
         body.addView(Ui.gap(a, 16));
-        final Button close = Ui.outline(a, "关闭", () -> {});
+        final Button close = Ui.dialogButton(a, "关闭", false, () -> {});
         LinearLayout buttons = Ui.row(a);
         buttons.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         buttons.addView(close);
@@ -148,19 +149,30 @@ final class UiDialog {
 
     /** 表单弹框：内容自定义，取消在左（默认聚焦），保存/确定在右。校验没过时不关闭。 */
     static Dialog form(Activity a, String title, View content, String cancelLabel, String confirmLabel, OnConfirm onConfirm) {
+        return form(a, title, content, null, null, cancelLabel, confirmLabel, null, false, onConfirm);
+    }
+
+    /** 扩展表单弹框：支持左侧功能按钮（如筛选面板的「重置」）、按钮图标与初始焦点。 */
+    static Dialog form(Activity a, String title, View content, String leftLabel, Runnable onLeft, String cancelLabel, String confirmLabel, View initialFocus, boolean actionIcons, OnConfirm onConfirm) {
         LinearLayout body = shell(a, title);
         body.addView(content, new LinearLayout.LayoutParams(-1, -2));
-        body.addView(Ui.gap(a, 18));
+        body.addView(Ui.gap(a, 16));
         final Dialog[] holder = new Dialog[1];
-        Button cancel = Ui.outline(a, cancelLabel, () -> {});
-        Button confirm = Ui.primary(a, confirmLabel, () -> {});
+        Button cancel = Ui.dialogButton(a, cancelLabel, actionIcons ? "close" : null, false, () -> {});
+        Button confirm = Ui.dialogButton(a, confirmLabel, actionIcons ? "check" : null, false, () -> {});
         LinearLayout row = Ui.row(a);
-        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        if (leftLabel != null && !leftLabel.isEmpty()) {
+            Button left = Ui.dialogButton(a, leftLabel, actionIcons ? "retry" : null, false, () -> { if (onLeft != null) onLeft.run(); });
+            row.addView(left);
+            row.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        } else {
+            row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        }
         row.addView(cancel);
         row.addView(confirm);
         body.addView(row);
         holder[0] = present(a, body);
-        cancel.requestFocus();
+        (initialFocus != null ? initialFocus : cancel).requestFocus();
         cancel.setOnClickListener(v -> holder[0].dismiss());
         confirm.setOnClickListener(v -> { if (onConfirm == null || onConfirm.run()) holder[0].dismiss(); });
         return holder[0];
@@ -172,8 +184,8 @@ final class UiDialog {
         body.addView(content, new LinearLayout.LayoutParams(-1, -2));
         body.addView(Ui.gap(a, 18));
         final Dialog[] holder = new Dialog[1];
-        Button neutral = Ui.outline(a, neutralLabel == null ? "关闭" : neutralLabel, () -> {});
-        Button close = Ui.outline(a, "关闭", () -> {});
+        Button neutral = Ui.dialogButton(a, neutralLabel == null ? "关闭" : neutralLabel, false, () -> {});
+        Button close = Ui.dialogButton(a, "关闭", false, () -> {});
         LinearLayout row = Ui.row(a);
         row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         if (neutralLabel != null) row.addView(neutral);
@@ -208,13 +220,13 @@ final class UiDialog {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            window.setDimAmount(0.62f);
+            window.setDimAmount(0.72f);
         }
         dialog.setOnShowListener(d -> {
             Window w = dialog.getWindow();
             if (w == null) return;
             int screen = a.getResources().getDisplayMetrics().widthPixels;
-            int width = Math.min(screen - Ui.dp(a, 48), Ui.dp(a, Ui.tv(a) ? 660 : 420));
+            int width = Math.min(screen - Ui.dp(a, 48), Ui.dp(a, Ui.tv(a) ? 720 : 420));
             w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.CENTER);
         });
@@ -231,6 +243,8 @@ final class UiDialog {
     private static GradientDrawable panel() {
         GradientDrawable d = new GradientDrawable();
         d.setColor(Ui.SURFACE);
+        d.setCornerRadius(28f);
+        d.setStroke(2, Ui.LINE);
         return d;
     }
 }

@@ -24,12 +24,8 @@ public final class Store {
         // context 为 null 表示走的是单测路径：没有 assets，跳过内置源迁移
         if(context==null)return;
         try {
-            if(!prefs.contains("sources"))prefs.edit().putString("sources",asset(context,"default-sources.json").toString()).putBoolean("presets-1.0.1",true).apply();
-            else if(!prefs.getBoolean("presets-1.0.1",false)){
-                JSONArray current=array("sources"),added=asset(context,"new-sources-1.0.1.json");
-                Set<String> seen=new HashSet<>();for(int n=0;n<current.length();n++){JSONObject s=current.optJSONObject(n);if(s!=null)seen.add(sourceKey(s));}
-                for(int n=0;n<added.length();n++){JSONObject s=added.getJSONObject(n);if(seen.add(sourceKey(s)))current.put(s);}
-                prefs.edit().putString("sources",current.toString()).putBoolean("presets-1.0.1",true).apply();
+            if(!prefs.contains("sources")||!prefs.getBoolean("presets-tv-2.1.0",false)){
+                prefs.edit().putString("sources",asset(context,"default-sources.json").toString()).putBoolean("presets-1.0.1",true).putBoolean("presets-tv-2.1.0",true).apply();
             }
         }catch(Exception ignored){/* Leave the migration unmarked so a later initialization can retry. */}
     }
@@ -40,6 +36,17 @@ public final class Store {
     public JSONObject object(String name){try{return new JSONObject(prefs.getString(name,"{}"));}catch(Exception e){return new JSONObject();}}
     public void putObject(String name,JSONObject data){prefs.edit().putString(name,data.toString()).apply();}
     public void remove(String name){prefs.edit().remove(name).apply();}
+    /** 清理片单推荐与直播频道缓存（保留源配置、收藏、观看记录、进度和偏好）。 */
+    public int clearCaches(){
+        Map<String,?> all=prefs.getAll();
+        SharedPreferences.Editor editor=prefs.edit();
+        int removed=0;
+        for(String key:all.keySet()){
+            if(key.startsWith("discover:")||key.startsWith("playlist:")){editor.remove(key);removed++;}
+        }
+        editor.apply();
+        return removed;
+    }
     public void cache(String key,List<Catalog.Item> items){JSONArray a=new JSONArray();for(Catalog.Item i:items)a.put(i.json());try{putObject(key,new JSONObject().put("time",System.currentTimeMillis()).put("items",a));}catch(Exception ignored){}}
     public List<Catalog.Item> cached(String key){List<Catalog.Item> out=new ArrayList<>();JSONArray a=object(key).optJSONArray("items");if(a!=null)for(int n=0;n<a.length();n++)if(a.optJSONObject(n)!=null)out.add(Catalog.Item.from(a.optJSONObject(n)));return out;}
     public void searchHistory(String term){JSONArray next=new JSONArray().put(term),old=array("searches");for(int n=0;n<old.length()&&next.length()<12;n++)if(!term.equals(old.optString(n)))next.put(old.optString(n));put("searches",next);}
