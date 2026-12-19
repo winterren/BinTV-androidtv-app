@@ -479,6 +479,78 @@ final class Ui {
         return card;
     }
 
+    /**
+     * BT 风格紧凑片源卡片（用于「源管理」大屏 2 列高效列表）：
+     *   - 单张卡片仅 2 行信息（~68dp），1080p TV 一屏可同时浏览 10 个源
+     *   - 无边框暗灰圆角 + 状态圆点 + 点播/直播迷你徽标 + 右侧耗时/健康状态
+     *   - 停用态整体柔和降暗，聚焦态与「我的」宫格磁贴保持完全一致
+     */
+    static LinearLayout sourceCard(Context c,String name,String url,boolean live,boolean enabled,
+                                   String stateText,int dotColor,int stateColor,String contentDesc,
+                                   Runnable onClick,Runnable onQuickToggle){
+        LinearLayout card=column(c);
+        card.setBackground(focus());
+        card.setPadding(dp(c,14),dp(c,10),dp(c,14),dp(c,10));
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setAlpha(enabled?1f:0.55f);
+        focusable(card,c);card.setClickable(true);card.setLongClickable(true);
+        card.setContentDescription(contentDesc);
+        card.setOnClickListener(v->onClick.run());
+        if(onQuickToggle!=null){
+            card.setOnLongClickListener(v->{onQuickToggle.run();return true;});
+            card.setOnKeyListener((v,keyCode,event)->{
+                if(keyCode==android.view.KeyEvent.KEYCODE_MENU&&event.getAction()==android.view.KeyEvent.ACTION_UP){
+                    onQuickToggle.run();return true;
+                }
+                return false;
+            });
+        }
+
+        // 第 1 行：状态圆点 + 名称 + 类型微标签 + 右侧健康/启停状态
+        LinearLayout top=row(c);
+        View dot=new View(c);
+        dot.setBackground(circle(dotColor));
+        LinearLayout.LayoutParams dotLp=new LinearLayout.LayoutParams(dp(c,8),dp(c,8));
+        dotLp.setMargins(0,0,dp(c,9),0);
+        top.addView(dot,dotLp);
+
+        TextView titleView=label(c,name,15,enabled?TEXT:MUTED);
+        titleView.setTypeface(null,Typeface.BOLD);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(titleView,new LinearLayout.LayoutParams(0,-2,1));
+
+        TextView kind=label(c,live?"直播":"点播",10,live?ACCENT_LIGHT:MUTED);
+        kind.setTypeface(null,Typeface.BOLD);
+        kind.setBackground(rounded(c,live?ACCENT_SOFT:CHIP,0,0,6));
+        kind.setPadding(dp(c,6),dp(c,2),dp(c,6),dp(c,2));
+        LinearLayout.LayoutParams kindLp=new LinearLayout.LayoutParams(-2,-2);
+        kindLp.setMargins(dp(c,8),0,dp(c,8),0);
+        top.addView(kind,kindLp);
+
+        TextView stateView=label(c,stateText,11,stateColor);
+        stateView.setTypeface(null,Typeface.BOLD);
+        stateView.setSingleLine(true);
+        top.addView(stateView);
+
+        card.addView(top);
+        card.addView(gap(c,4));
+
+        // 第 2 行：精简地址（与名称左对齐）
+        TextView urlView=label(c,url,11,FAINT);
+        urlView.setSingleLine(true);
+        urlView.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        urlView.setPadding(dp(c,17),0,0,0);
+        card.addView(urlView);
+
+        card.setOnFocusChangeListener((v,focused)->{
+            card.setAlpha(focused?1f:(enabled?1f:0.55f));
+            urlView.setTextColor(focused?MUTED:FAINT);
+            if(tv(c))scale(v,focused?1.015f:1f);
+        });
+        return card;
+    }
+
     /** 图标按钮（无白框，纯色柔和圆角切换） */
     static Button icon(Context c,String key,String label,Runnable action){
         Button b=new Button(c);

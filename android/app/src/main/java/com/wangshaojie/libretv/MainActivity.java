@@ -57,6 +57,8 @@ public final class MainActivity extends Activity {
     private boolean restoring;
     private boolean focusInitialized;
     private String lastMineTile = "favorites";
+    private String sourceFilter = "all";
+    private int lastSourceIndex = -1;
     private int homeFavCount = -1, homeHistCount = -1;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
@@ -1396,7 +1398,10 @@ public final class MainActivity extends Activity {
                     return;
                 }
                 Ui.message(this, count + " 个源可用" + (fresh > 0 ? "，新增 " + fresh + " 个" : "") + (changed > 0 ? "，更新 " + changed + " 个" : ""));
-                if (page.equals("sources")) sources();
+                if (page.equals("sources")) {
+                    restoring = true;
+                    try { sources(); } finally { restoring = false; }
+                }
             });
         }));
     }
@@ -1404,69 +1409,189 @@ public final class MainActivity extends Activity {
     private void sources() {
         pushBack();
         reset("sources");
+        boolean tv = Ui.tv(this);
         JSONArray array = store.array("sources");
         JSONObject health = store.object("source-health");
+
+        int vodTotal = 0, liveTotal = 0, enabledTotal = 0;
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject s = array.optJSONObject(i);
+            if (s == null) continue;
+            if ("live".equals(s.optString("type"))) liveTotal++; else vodTotal++;
+            if (s.optBoolean("enabled", true)) enabledTotal++;
+        }
+
+        // 顶部单行紧凑工具栏：左筛选胶囊（全部 / 点播 / 直播）+ 右操作按钮
+        LinearLayout topBar = Ui.row(this);
+        LinearLayout filters = Ui.row(this);
+        String[][] filterDefs = {
+                {"all", "全部 " + array.length()},
+                {"vod", "点播 " + vodTotal},
+                {"live", "直播 " + liveTotal}
+        };
+        for (String[] f : filterDefs) {
+            final String key = f[0];
+            filters.addView(Ui.chipOutline(this, f[1], key.equals(sourceFilter), () -> {
+                sourceFilter = key;
+                lastSourceIndex = -1;
+                restoring = true;
+                try { sources(); } finally { restoring = false; }
+            }));
+        }
+
         LinearLayout tools = Ui.row(this);
-        tools.addView(Ui.primary(this, "全部测活", () -> ProbeActivity.launch(this, "sources")));
+        tools.addView(Ui.soft(this, "全部测活", () -> ProbeActivity.launch(this, "sources")));
         tools.addView(Ui.soft(this, "添加源", () -> editSource(-1)));
-        tools.addView(Ui.soft(this, "官方清单", () -> syncOfficialSources(true)));
         tools.addView(Ui.soft(this, "导入导出", this::transfer));
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setTag("h:sourceTools");
-        scroll.addView(tools);
-        content.addView(scroll);
+        tools.addView(Ui.soft(this, "官方清单", () -> syncOfficialSources(true)));
+
+        if (tv) {
+            topBar.addView(filters, new LinearLayout.LayoutParams(0, -2, 1));
+            topBar.addView(tools);
+            content.addView(topBar);
+        } else {
+            HorizontalScrollView fScroll = new HorizontalScrollView(this);
+            fScroll.setHorizontalScrollBarEnabled(false);
+            fScroll.addView(filters);
+            HorizontalScrollView tScroll = new HorizontalScrollView(this);
+            tScroll.setHorizontalScrollBarEnabled(false);
+            tScroll.addView(tools);
+            content.addView(fScroll);
+            content.addView(tScroll);
+        }
         content.addView(Ui.gap(this, 8));
 
-        ListView rows = new ListView(this);
-        rows.setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        rows.setDividerHeight(Ui.dp(this, 8));
-        rows.setAdapter(new BaseAdapter() {
-            public int getCount() { return array.length(); }
-            public Object getItem(int n) { return array.optJSONObject(n); }
-            public long getItemId(int n) { return n; }
-            public View getView(int at, View old, ViewGroup parent) {
+        // 筛选出当前标签下可见的片源索引
+        List<Integer> visibleIndices = new ArrayList<>();
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject s = array.optJSONObject(i);
+            if (s == null) continue;
+            boolean isLive = "live".equals(s.optString("type"));
+            if ("vod".equals(sourceFilter) && isLive) continue;
+            if ("live".equals(sourceFilter) && !isLive) continue;
+            visibleIndices.add(i);
+        }
+
+        // BT 风格 2 列紧凑大屏网格（1080p TV 一屏可见 10 个源，方向键流畅切换）
+        LinearLayout body = Ui.column(this);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 12));
+        mainScroll = Ui.scroll(this, body);
+        content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        if (visibleIndices.isEmpty()) {
+            LinearLayout empty = Ui.column(this);
+            empty.setGravity(Gravity.CENTER);
+            Ui.padding(empty, 36);
+            empty.addView(Ui.label(this, "当前分类下还没有片源", 15, Ui.MUTED));
+            empty.addView(Ui.gap(this, 12));
+            empty.addView(Ui.soft(this, "添加源", () -> editSource(-1)));
+            body.addView(empty);
+        } else {
+            int cols = tv ? 2 : 1;
+            LinearLayout gridRow = null;
+            final View[] focusTarget = {null};
+            final View[] firstCard = {null};
+
+            for (int n = 0; n < visibleIndices.size(); n++) {
+                if (n % cols == 0) {
+                    gridRow = Ui.row(this);
+                    gridRow.setClipChildren(false);
+                    gridRow.setClipToPadding(false);
+                    LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+                    rowLp.setMargins(0, 0, 0, Ui.dp(this, 8));
+                    body.addView(gridRow, rowLp);
+                }
+                final int at = visibleIndices.get(n);
                 JSONObject source = array.optJSONObject(at);
-                JSONObject result = health.optJSONObject(source.optString("url"));
-                LinearLayout card = Ui.panel(MainActivity.this);
-                LinearLayout line = Ui.row(MainActivity.this);
-                TextView name = Ui.label(MainActivity.this, source.optString("name"), 16, Ui.TEXT);
-                name.setTypeface(null, android.graphics.Typeface.BOLD);
-                line.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
-                line.addView(Ui.soft(MainActivity.this, source.optBoolean("enabled", true) ? "已启用" : "已停用", () -> {
-                    try { source.put("enabled", !source.optBoolean("enabled", true)); store.put("sources", array); sources(); } catch (Exception ignored) {}
-                }));
-                card.addView(line);
-                String state = result == null ? "未检测" : result.optBoolean("ok") ? "可连接 · " + result.optLong("millis") + " ms" : "连接异常 · " + result.optString("error");
-                card.addView(Ui.label(MainActivity.this, (source.optString("type").equals("live") ? "直播 M3U" : "点播 CMS") + "  ·  " + state, 12, result == null ? Ui.MUTED : result.optBoolean("ok") ? Ui.ACCENT_LIGHT : Ui.BAD));
-                card.addView(Ui.gap(MainActivity.this, 6));
-                TextView address = Ui.label(MainActivity.this, source.optString("url"), 11, Ui.FAINT);
-                address.setMaxLines(1);
-                address.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-                card.addView(address);
-                LinearLayout actions = Ui.row(MainActivity.this);
-                actions.addView(Ui.soft(MainActivity.this, "编辑", () -> editSource(at)));
-                actions.addView(Ui.soft(MainActivity.this, "更多", () -> sourceOptions(at)));
-                card.addView(actions);
-                return card;
+                String name = source.optString("name", "未命名源");
+                String url = source.optString("url");
+                boolean isLive = "live".equals(source.optString("type"));
+                boolean enabled = source.optBoolean("enabled", true);
+                JSONObject result = health.optJSONObject(url);
+
+                String stateText;
+                int dotColor, stateColor;
+                if (!enabled) {
+                    stateText = "已停用";
+                    dotColor = Ui.FAINT;
+                    stateColor = Ui.FAINT;
+                } else if (result == null) {
+                    stateText = "已启用";
+                    dotColor = Ui.ACCENT;
+                    stateColor = Ui.MUTED;
+                } else if (result.optBoolean("ok")) {
+                    stateText = result.optLong("millis") + " ms";
+                    dotColor = Ui.ACCENT;
+                    stateColor = Ui.ACCENT_LIGHT;
+                } else {
+                    stateText = "异常";
+                    dotColor = Ui.BAD;
+                    stateColor = Ui.BAD;
+                }
+
+                LinearLayout card = Ui.sourceCard(this, name, url, isLive, enabled,
+                        stateText, dotColor, stateColor, "src:" + at,
+                        () -> { lastSourceIndex = at; sourceOptions(at); },
+                        () -> toggleSourceEnabled(at));
+
+                if (firstCard[0] == null) firstCard[0] = card;
+                if (at == lastSourceIndex) focusTarget[0] = card;
+
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, tv ? 68 : 66), 1);
+                int rightMargin = (n % cols == cols - 1) ? 0 : Ui.dp(this, 10);
+                lp.setMargins(0, 0, rightMargin, 0);
+                gridRow.addView(card, lp);
             }
-        });
-        content.addView(rows, new LinearLayout.LayoutParams(-1, 0, 1));
-        status.setText("共 " + array.length() + " 个片源 · 停用的源不会参与搜索与直播");
+            if (gridRow != null && visibleIndices.size() % cols != 0) {
+                for (int k = visibleIndices.size() % cols; k < cols; k++) {
+                    LinearLayout.LayoutParams padLp = new LinearLayout.LayoutParams(0, 1, 1);
+                    padLp.setMargins(0, 0, k == cols - 1 ? 0 : Ui.dp(this, 10), 0);
+                    gridRow.addView(new View(this), padLp);
+                }
+            }
+            if (tv) {
+                final View target = focusTarget[0] != null ? focusTarget[0] : firstCard[0];
+                if (target != null) content.post(() -> { if (!isFinishing() && !isDestroyed()) target.requestFocus(); });
+            }
+        }
+        status.setText("共 " + array.length() + " 个源（已启用 " + enabledTotal + " 个）· 确定键管理 · 菜单/长按快速启停");
+    }
+
+    private void toggleSourceEnabled(int at) {
+        JSONArray array = store.array("sources");
+        JSONObject source = array.optJSONObject(at);
+        if (source == null) return;
+        try {
+            boolean next = !source.optBoolean("enabled", true);
+            source.put("enabled", next);
+            store.put("sources", array);
+            lastSourceIndex = at;
+            Ui.toast(this, (next ? "已启用「" : "已停用「") + source.optString("name") + "」");
+            restoring = true;
+            try { sources(); } finally { restoring = false; }
+        } catch (Exception ignored) {}
     }
 
     private void sourceOptions(int at) {
         JSONObject source = store.array("sources").optJSONObject(at);
         if (source == null) return;
-        UiDialog.list(this, source.optString("name"), new String[]{"测试可用性", "编辑", "删除"}, -1, n -> {
-            if (n == 0) testSource(source);
-            else if (n == 1) editSource(at);
+        boolean enabled = source.optBoolean("enabled", true);
+        String kind = "live".equals(source.optString("type")) ? "直播源" : "点播源";
+        String[] actions = {enabled ? "停用此源" : "启用此源", "测试可用性", "编辑源信息", "删除此源"};
+        UiDialog.list(this, source.optString("name") + " · " + kind, actions, -1, n -> {
+            if (n == 0) toggleSourceEnabled(at);
+            else if (n == 1) testSource(source);
+            else if (n == 2) editSource(at);
             else UiDialog.confirm(this, "删除这个源？", "删除后该源不再参与搜索与直播，可以随时重新添加。", "取消", "删除", () -> {
                 JSONArray a = store.array("sources"), next = new JSONArray();
                 for (int k = 0; k < a.length(); k++) if (k != at) next.put(a.optJSONObject(k));
                 store.put("sources", next);
                 if (source.optBoolean("official", false)) OfficialSources.dismiss(store, source.optString("type"), source.optString("url"));
-                sources();
+                lastSourceIndex = Math.max(0, Math.min(at, next.length() - 1));
+                restoring = true;
+                try { sources(); } finally { restoring = false; }
             });
         });
     }
@@ -1505,11 +1630,12 @@ public final class MainActivity extends Activity {
                         .put("name", name.getText().toString().trim().isEmpty() ? "自定义源" : name.getText().toString().trim())
                         .put("url", address)
                         .put("type", typeIndex[0] == 0 ? "live" : "vod")
-                        .put("enabled", true);
-                if (at >= 0) array.put(at, item);
-                else array.put(item);
+                        .put("enabled", old == null || old.optBoolean("enabled", true));
+                if (at >= 0) { array.put(at, item); lastSourceIndex = at; }
+                else { array.put(item); lastSourceIndex = array.length() - 1; }
                 store.put("sources", array);
-                sources();
+                restoring = true;
+                try { sources(); } finally { restoring = false; }
                 return true;
             } catch (Exception e) { Ui.message(this, error(e)); return false; }
         });
@@ -1531,7 +1657,10 @@ public final class MainActivity extends Activity {
                 JSONObject health = store.object("source-health");
                 try { health.put(item.source, result.json()); store.putObject("source-health", health); } catch (Exception ignored) {}
                 if (!current(token)) return;
-                if (page.equals("sources")) sources();
+                if (page.equals("sources")) {
+                    restoring = true;
+                    try { sources(); } finally { restoring = false; }
+                }
                 Ui.message(this, result.ok ? "可连接 · " + result.count + " 项 · " + result.millis + " ms" : "检测失败：" + result.error);
             });
         }));
