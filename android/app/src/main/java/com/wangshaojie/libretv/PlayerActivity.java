@@ -54,6 +54,7 @@ public final class PlayerActivity extends Activity {
     // 手机端全屏态：横屏 + 收起控制面板与标题栏，只剩画面。
     // 电视端恒为 false —— 电视本来就是横屏全屏，没有切换的必要。
     private boolean fullscreen;
+    private Button fullscreenButton;
     // Live reconnect bookkeeping: -1 means "never tried", recoverCount is the number of
     // consecutive failed reconnects and is reset as soon as the stream plays again.
     private long lastRecoveryAt=-1L;private int recoverCount;private boolean reconnecting,connecting;
@@ -203,8 +204,8 @@ public final class PlayerActivity extends Activity {
         TextView total=Ui.text(this,"00:00",12);total.setTextColor(0x99EDEFF1);bar.addView(total);total.setTag("total");
         box.addView(bar);
 
-        // 图标行：图标 + 小字，纵向排列，宽度均分
-        LinearLayout icons=new LinearLayout(this);icons.setOrientation(LinearLayout.HORIZONTAL);icons.setGravity(Gravity.CENTER);
+        // 图标行：左侧播放与功能按钮，右侧弹性留白后放右下角「全屏 / 退出全屏」图标
+        LinearLayout icons=new LinearLayout(this);icons.setOrientation(LinearLayout.HORIZONTAL);icons.setGravity(Gravity.CENTER_VERTICAL);
         // 手机端以前没有播放 / 暂停键 —— 画面上单击只是呼出控制面板，
         // 面板里能选集、能倍速、能收藏，唯独不能暂停，非得退出播放页才算停。
         // 放在最左边，和电视端「上一集 / 播放 / 下一集」里的播放键一个位置。
@@ -215,8 +216,10 @@ public final class PlayerActivity extends Activity {
         icons.addView(darkIcon("speed","倍速",this::pickSpeed,42));
         icons.addView(darkIcon("aspect","画面比例",this::pickRatio,42));
         icons.addView(darkIcon("star","收藏",this::toggleFavorite,42));
-        icons.addView(darkIcon("fullscreen","全屏",this::toggleFullscreen,42));
         addErrorActions(icons);
+        icons.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        fullscreenButton=darkIcon("fullscreen","全屏",this::toggleFullscreen,42);
+        icons.addView(fullscreenButton);
         box.addView(icons);
     }
 
@@ -735,10 +738,13 @@ public final class PlayerActivity extends Activity {
                 }
                 if(scrubbing){
                     long d=player==null?0:player.getDuration();
-                    long target=d>0?scrubBase+(long)(dx*durationScale(d)):scrubBase;
-                    if(d>0)target=Math.max(0,Math.min(d,target));
-                    clock.setText(fmt(target));
-                    showOsd(fmt(target)+" / "+fmt(d));
+                    if(d>0){
+                        long delta=phoneSwipeDeltaMs(dx,Ui.dp(this,24),Math.max(root.getWidth(),Ui.dp(this,300)),d);
+                        long target=Math.max(0,Math.min(d,scrubBase+delta));
+                        clock.setText(fmt(target));
+                        String sign=delta>=0?"+":"-";
+                        showOsd(fmt(target)+" / "+fmt(d)+"  ("+sign+fmt(Math.abs(delta))+")");
+                    }
                 }
                 return true;}
             case MotionEvent.ACTION_UP:{
@@ -746,10 +752,13 @@ public final class PlayerActivity extends Activity {
                 if(scrubbing){
                     scrubbing=false;
                     long d=player==null?0:player.getDuration();
-                    long target=d>0?scrubBase+(long)((e.getX()-touchDownX)*durationScale(d)):scrubBase;
-                    if(d>0)target=Math.max(0,Math.min(d,target));
-                    if(player!=null)player.seekTo(target);
-                    showOsd(fmt(target)+" / "+fmt(d));
+                    if(d>0){
+                        long delta=phoneSwipeDeltaMs(e.getX()-touchDownX,Ui.dp(this,24),Math.max(root.getWidth(),Ui.dp(this,300)),d);
+                        long target=Math.max(0,Math.min(d,scrubBase+delta));
+                        if(player!=null)player.seekTo(target);
+                        String sign=delta>=0?"+":"-";
+                        showOsd(fmt(target)+" / "+fmt(d)+"  ("+sign+fmt(Math.abs(delta))+")");
+                    }
                     return true;
                 }
                 // 双击：左右分屏，左边快退右边快进
@@ -761,8 +770,8 @@ public final class PlayerActivity extends Activity {
                         return true;
                     }
                     lastTapAt=now;
-                    // 单击延后处理：等一等看会不会变成双击
-                    ui.postDelayed(()->{if(lastTapAt==now){lastTapAt=0;if(fullscreen)exitFullscreen();else togglePanel();}},320);
+                    // 单击延后处理：无论竖屏还是全屏，单击画面只呼出 / 收起控制条（退出全屏走右下角图标或返回键）
+                    ui.postDelayed(()->{if(lastTapAt==now){lastTapAt=0;togglePanel();}},320);
                     return true;
                 }
                 return true;}
@@ -770,39 +779,55 @@ public final class PlayerActivity extends Activity {
         }
         return true;
     }
-    /** 横向拖动一整屏对应的时长：按进度条可用的宽度折算。 */
-    private float durationScale(long duration){float width=Math.max(Ui.dp(this,200),seek.getWidth());return duration/width;}
+    /**
+     * 手机端横向滑屏快进/快退（仅触屏生效，绝不影响 TV 端）：
+     *   扣除 24dp 触发死区后，划满一整屏宽度约对应 90 秒（短片不超过总时长），
+     *   轻滑一下约 10~25 秒，精准细腻、不会一划跳几十分钟。
+     */
+    static long phoneSwipeDeltaMs(float dxPx,float deadZonePx,float widthPx,long durationMs){
+        if(durationMs<=0)return 0L;
+        float absDx=Math.abs(dxPx);
+        if(absDx<=deadZonePx)return 0L;
+        float effective=(absDx-deadZonePx)*(dxPx<0?-1f:1f);
+        float span=Math.max(200f,widthPx);
+        long maxWindow=Math.min(durationMs,90_000L);
+        return (long)(effective/span*maxWindow);
+    }
     private long lastTapAt;
 
     // ================= 手机端全屏 =================
     /**
-     * 全屏 / 退出全屏。
+     * 全屏 / 退出全屏（仅手机端）。
      *
-     * 全屏 = 横屏 + 收起控制面板与标题栏，画面铺满整屏，什么都不挡。
-     * 退出全屏 = 切回竖屏 + 把面板照旧还回来（不重新呼出，让用户自己点）。
-     *
-     * Manifest 里声明了 configChanges 含 orientation|screenSize，
-     * 所以切方向不会重建 Activity，播放器实例和播放进度都保留着。
+     * 全屏 = 横屏 + 收起控制面板与标题栏；全屏态点击画面仅切换控制条显隐，
+     * 退出全屏需点右下角「退出全屏」图标或按系统返回键。
      */
     private void toggleFullscreen(){
         if(Ui.tv(this))return;
         if(fullscreen){exitFullscreen();return;}
         fullscreen=true;
-        // 先切横屏，等方向稳定后再收面板 —— 反过来的话旋转动画会带着面板一起闪
+        updateFullscreenButton();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        // 面板直接同步收起，不走淡出动画：
-        // 旋转过程中动画帧会被打断，半透明的面板会残留在画面上，
-        // 而且淡出回调里还有 requestFocus()，在方向切换的中间态调用容易出错。
         collapseChrome();
-        showOsd("全屏 · 再点一次画面退出");
+        showOsd("全屏播放 · 点击画面呼出控制条");
     }
-    /** 退出全屏：切回竖屏，面板与标题栏恢复到退出前的常态。 */
+    /** 退出全屏：切回竖屏，右下角图标恢复为「全屏」。 */
     private void exitFullscreen(){
         if(!fullscreen)return;
         fullscreen=false;
+        updateFullscreenButton();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-        // 面板不主动呼出：用户退出全屏后画面干干净净，需要控制条时再点一下屏幕
         collapseChrome();
+    }
+    private void updateFullscreenButton(){
+        if(fullscreenButton==null)return;
+        String key=fullscreen?"exitfullscreen":"fullscreen";
+        String desc=fullscreen?"退出全屏":"全屏";
+        NavIcon icon=new NavIcon(key,Ui.dp(this,22),0xFFF2F4F3);
+        icon.setBounds(0,0,Ui.dp(this,22),Ui.dp(this,22));
+        fullscreenButton.setCompoundDrawables(icon,null,null,null);
+        fullscreenButton.setContentDescription(desc);
+        fullscreenButton.setOnFocusChangeListener((v,focused)->icon.setColor(focused?0xFFFFFFFF:0xFFF2F4F3));
     }
     /** 同步收起控制面板与标题栏：直接改状态，不走动画，避免旋转时留下残影。 */
     private void collapseChrome(){

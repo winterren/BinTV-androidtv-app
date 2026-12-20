@@ -30,4 +30,19 @@ public class HoldSeekTest {
         // 即使按住 7 秒，单跳也不超过总时长 1/20（15 秒）
         assertEquals(15000, PlayerActivity.holdStep(7000, shortVideo));
     }
+
+    @Test
+    public void phoneSwipeIsGentleAndControllableOnLongMovies() {
+        long twoHours = 120L * 60L * 1000L;
+        // 在 24px 死区内不触发偏移
+        assertEquals(0L, PlayerActivity.phoneSwipeDeltaMs(20f, 24f, 1000f, twoHours));
+        // 轻滑 25% 屏宽（扣除 24px 死区后约 250px / 1000px）仅前进约 22.5 秒，不再一划飞出几十分钟
+        assertEquals(22500L, PlayerActivity.phoneSwipeDeltaMs(274f, 24f, 1000f, twoHours));
+        // 反向左滑对称
+        assertEquals(-22500L, PlayerActivity.phoneSwipeDeltaMs(-274f, 24f, 1000f, twoHours));
+        // 短片（30 秒）划满整屏也不超过总时长
+        assertEquals(15000L, PlayerActivity.phoneSwipeDeltaMs(524f, 24f, 1000f, 30_000L));
+        // 直播（duration <= 0）返回 0
+        assertEquals(0L, PlayerActivity.phoneSwipeDeltaMs(400f, 24f, 1000f, 0L));
+    }
 }
