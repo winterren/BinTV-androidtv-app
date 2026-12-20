@@ -821,10 +821,38 @@ final class TvSearchView extends LinearLayout {
     }
 
     private final class ResultGrid extends GridView {
-        ResultGrid(Context c) { super(c); }
-        @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
-            super.dispatchDraw(canvas);
+        private int savedSel = 0;
+        ResultGrid(Context c) {
+            super(c);
+            setFocusable(true);
+            setFocusableInTouchMode(false);
+        }
+        @Override protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect prev) {
+            if (!gainFocus) {
+                int cur = getSelectedItemPosition();
+                if (cur >= 0) savedSel = cur;
+            }
+            super.onFocusChanged(gainFocus, direction, prev);
+            if (gainFocus && getCount() > 0) {
+                int sel = getSelectedItemPosition();
+                if (sel < 0 || sel >= getCount()) setSelection(Math.max(0, Math.min(savedSel, getCount() - 1)));
+                syncSelected();
+                invalidate();
+                post(() -> {
+                    if (isFocused() && getCount() > 0 && getSelectedItemPosition() < 0) {
+                        setSelection(Math.max(0, Math.min(savedSel, getCount() - 1)));
+                    }
+                    syncSelected();
+                    invalidate();
+                });
+            } else {
+                syncSelected();
+                invalidate();
+            }
+        }
+        private void syncSelected() {
             int sel = getSelectedItemPosition();
+            if (sel >= 0) savedSel = sel;
             for (int n = 0; n < getChildCount(); n++) {
                 View child = getChildAt(n);
                 if (child == null) continue;
@@ -833,6 +861,10 @@ final class TvSearchView extends LinearLayout {
                 boolean on = sel >= 0 && pos == sel && isFocused();
                 if (child.isSelected() != on) child.setSelected(on);
             }
+        }
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            super.dispatchDraw(canvas);
+            syncSelected();
         }
     }
 }

@@ -60,6 +60,7 @@ public final class MainActivity extends Activity {
     private String lastMineTile = "favorites";
     private String sourceFilter = "all";
     private int lastSourceIndex = -1;
+    private View lastContentFocus;
     private int homeFavCount = -1, homeHistCount = -1;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
@@ -125,6 +126,14 @@ public final class MainActivity extends Activity {
                 backStack.clear(); // 一级栏目平级切换时清掉旧子页返回栈，防止跨栏目返回错乱
                 act.run();
             });
+            if (tv) {
+                button.setOnKeyListener((v, keyCode, event) -> {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.getAction() == KeyEvent.ACTION_DOWN) {
+                        return enterContentFromNav();
+                    }
+                    return false;
+                });
+            }
             navigation.put(keys[n], button);
             if (tv) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 58), Ui.dp(this, 56));
@@ -169,6 +178,12 @@ public final class MainActivity extends Activity {
         content = Ui.column(this);
         content.setClipChildren(false);
         content.setClipToPadding(false);
+        content.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
+            if (newFocus != null && isDescendant(newFocus, content)
+                    && !(newFocus instanceof ScrollView) && !(newFocus instanceof HorizontalScrollView)) {
+                lastContentFocus = newFocus;
+            }
+        });
         main.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         status = Ui.label(this, "", 12, Ui.FAINT);
         status.setBackgroundColor(Ui.BG);
@@ -392,15 +407,14 @@ public final class MainActivity extends Activity {
         box.removeAllViews();
         box.setClipChildren(false);
         box.setClipToPadding(false);
-        HorizontalScrollView scroll = new HorizontalScrollView(this);
-        scroll.setHorizontalScrollBarEnabled(false);
-        scroll.setClipToPadding(false);
-        scroll.setClipChildren(false);
-        scroll.setTag("h:" + key);
         LinearLayout row = Ui.row(this);
         row.setClipChildren(false);
         row.setClipToPadding(false);
         row.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 12));
+        HorizontalScrollView scroll = Ui.hScroll(this, row);
+        scroll.setClipToPadding(false);
+        scroll.setClipChildren(false);
+        scroll.setTag("h:" + key);
         int width = Ui.tv(this) ? 136 : 106;
         final boolean isRecent = "recent".equals(key);
         final boolean isFav = "favorites".equals(key);
@@ -413,7 +427,6 @@ public final class MainActivity extends Activity {
             lp.setMargins(0, 0, Ui.dp(this, 12), 0);
             row.addView(card, lp);
         }
-        scroll.addView(row);
         box.addView(scroll);
     }
 
@@ -584,10 +597,8 @@ public final class MainActivity extends Activity {
             tabs.addView(Ui.soft(this, type.equals("movie") ? "切到剧集" : "切到电影",
                     () -> browsePrimary(type.equals("movie") ? "tv" : "movie")));
         }
-        HorizontalScrollView categories = new HorizontalScrollView(this);
-        categories.setHorizontalScrollBarEnabled(false);
+        HorizontalScrollView categories = Ui.hScroll(this, tabs);
         categories.setTag("h:catalog");
-        categories.addView(tabs);
         topRow.addView(categories, new LinearLayout.LayoutParams(0, -2, 1));
 
         boolean customFiltered = !matchedPreset || (!"全部".equals(catalogGenre) && !"全部".equals(catalogRegion)) || catalogMinRate > 0f;
@@ -684,9 +695,7 @@ public final class MainActivity extends Activity {
         }
         form.addView(rateRow);
 
-        ScrollView wrap = new ScrollView(this);
-        wrap.setVerticalScrollBarEnabled(false);
-        wrap.addView(form);
+        ScrollView wrap = Ui.scroll(this, form);
 
         Runnable resetAll = () -> {
             pickedSort[0] = "U";
@@ -825,17 +834,13 @@ public final class MainActivity extends Activity {
             sourceRow.addView(b);
         }
         if (liveSources.isEmpty()) sourceRow.addView(Ui.label(this, "请先在「我的 → 源管理」添加直播 M3U 源", 13, Ui.MUTED));
-        HorizontalScrollView sourceScroll = new HorizontalScrollView(this);
-        sourceScroll.setHorizontalScrollBarEnabled(false);
+        HorizontalScrollView sourceScroll = Ui.hScroll(this, sourceRow);
         if (Ui.tv(this)) sourceScroll.setPadding(0, 0, Ui.dp(this, 80), 0);
         sourceScroll.setTag("h:liveSource");
-        sourceScroll.addView(sourceRow);
 
         groupRow = Ui.row(this);
-        HorizontalScrollView groupScroll = new HorizontalScrollView(this);
-        groupScroll.setHorizontalScrollBarEnabled(false);
+        HorizontalScrollView groupScroll = Ui.hScroll(this, groupRow);
         groupScroll.setTag("h:liveGroup");
-        groupScroll.addView(groupRow);
 
         LinearLayout pickers = Ui.column(this);
         pickers.addView(sourceScroll);
@@ -855,9 +860,7 @@ public final class MainActivity extends Activity {
             filter();
         });
         actions.addView(healthy);
-        HorizontalScrollView tools = new HorizontalScrollView(this);
-        tools.setHorizontalScrollBarEnabled(false);
-        tools.addView(actions);
+        HorizontalScrollView tools = Ui.hScroll(this, actions);
         content.addView(tools);
         content.addView(Ui.gap(this, 6));
         createList();
@@ -1098,6 +1101,7 @@ public final class MainActivity extends Activity {
         shown.clear();
         grouped.clear();
         list = null;
+        lastContentFocus = null;
         emptyTitle = null;
         emptyHint = null;
         group = "全部分组";
@@ -1138,11 +1142,12 @@ public final class MainActivity extends Activity {
     }
 
     private void createList() {
-        ListView rows = new ListView(this);
+        ListView rows = new ChannelList(this);
         rows.setDivider(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         rows.setDividerHeight(Ui.dp(this, 8));
         rows.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         rows.setFocusable(true);
+        rows.setFocusableInTouchMode(false);
         list = rows;
         list.setAdapter(new BaseAdapter() {
             public int getCount() { return shown.size(); }
@@ -1176,6 +1181,8 @@ public final class MainActivity extends Activity {
 
     private void createGrid() {
         PosterGrid grid = new PosterGrid(this);
+        grid.setFocusable(true);
+        grid.setFocusableInTouchMode(false);
         int width = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - (Ui.tv(this) ? 160 : 32);
         int columns = Math.max(3, width / (Ui.tv(this) ? 156 : 112));
         grid.setNumColumns(columns);
@@ -1272,12 +1279,119 @@ public final class MainActivity extends Activity {
         grid.setEmptyView(empty);
     }
 
+    private final class ChannelList extends ListView {
+        private int savedSel = 0;
+        ChannelList(Context c) { super(c); }
+        @Override protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect prev) {
+            if (!gainFocus) {
+                int cur = getSelectedItemPosition();
+                if (cur >= 0) savedSel = cur;
+            }
+            super.onFocusChanged(gainFocus, direction, prev);
+            if (gainFocus && getCount() > 0) {
+                int sel = getSelectedItemPosition();
+                if (sel < 0 || sel >= getCount()) {
+                    int target = Math.max(0, Math.min(savedSel, getCount() - 1));
+                    setSelection(target);
+                }
+                invalidate();
+            }
+        }
+    }
+
     private final class PosterGrid extends GridView {
+        private int savedSel = 0;
         PosterGrid(Context c) { super(c); }
+        @Override protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect prev) {
+            if (!gainFocus) {
+                int cur = getSelectedItemPosition();
+                if (cur >= 0) savedSel = cur;
+            }
+            super.onFocusChanged(gainFocus, direction, prev);
+            if (gainFocus && getCount() > 0) {
+                int sel = getSelectedItemPosition();
+                if (sel < 0 || sel >= getCount()) {
+                    int target = Math.max(0, Math.min(savedSel, getCount() - 1));
+                    setSelection(target);
+                }
+                syncSelection();
+                invalidate();
+                post(() -> {
+                    if (isFocused() && getCount() > 0 && getSelectedItemPosition() < 0) {
+                        setSelection(Math.max(0, Math.min(savedSel, getCount() - 1)));
+                    }
+                    syncSelection();
+                    invalidate();
+                });
+            } else {
+                syncSelection();
+                invalidate();
+            }
+        }
         @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
             super.dispatchDraw(canvas);
+            int cur = getSelectedItemPosition();
+            if (cur >= 0) savedSel = cur;
             syncSelection();
         }
+    }
+
+    /**
+     * 左侧主菜单按右键进入右侧内容区：
+     *   1. 优先把焦点精准还原到上次在内容区停留的卡片/列表（避免回到主菜单再按右丢失焦点）；
+     *   2. 否则按当前栏目直接交给有效的内容控件（绝不落到空 ScrollView 或无选中项的 GridView 上）。
+     */
+    private boolean enterContentFromNav() {
+        if ("search".equals(page) && searchView != null) {
+            if (lastContentFocus != null && isDescendant(lastContentFocus, content)
+                    && lastContentFocus.isShown() && lastContentFocus.isFocusable()) {
+                if (focusContentTarget(lastContentFocus)) return true;
+            }
+            searchView.focusInitial();
+            return true;
+        }
+        if (lastContentFocus != null && isDescendant(lastContentFocus, content)
+                && lastContentFocus.isShown() && lastContentFocus.isFocusable()) {
+            if (focusContentTarget(lastContentFocus)) return true;
+        }
+        if (list != null && list.isShown() && !shown.isEmpty()) {
+            if (focusContentTarget(list)) return true;
+        }
+        View first = findFirstFocusable(content);
+        return first != null && focusContentTarget(first);
+    }
+
+    private boolean focusContentTarget(View target) {
+        if (target == null || !target.isShown()) return false;
+        if (target instanceof AbsListView) {
+            AbsListView lv = (AbsListView) target;
+            if (lv.getCount() == 0) return false;
+            int sel = lv.getSelectedItemPosition();
+            if (sel < 0 || sel >= lv.getCount()) {
+                lv.setSelection(Math.max(0, lv.getFirstVisiblePosition()));
+            }
+            boolean ok = lv.requestFocus();
+            if (lv instanceof PosterGrid) syncSelection();
+            lv.invalidate();
+            return ok;
+        }
+        return target.requestFocus();
+    }
+
+    private static View findFirstFocusable(View root) {
+        if (root == null || root.getVisibility() != View.VISIBLE) return null;
+        if (!(root instanceof ViewGroup) || root instanceof AbsListView) {
+            return root.isFocusable() ? root : null;
+        }
+        if (root.isFocusable() && !(root instanceof ScrollView) && !(root instanceof HorizontalScrollView)) {
+            return root;
+        }
+        ViewGroup g = (ViewGroup) root;
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View found = findFirstFocusable(g.getChildAt(i));
+            if (found != null) return found;
+        }
+        return null;
     }
 
     private void syncSelection() {
@@ -1559,12 +1673,8 @@ public final class MainActivity extends Activity {
             topBar.addView(tools);
             content.addView(topBar);
         } else {
-            HorizontalScrollView fScroll = new HorizontalScrollView(this);
-            fScroll.setHorizontalScrollBarEnabled(false);
-            fScroll.addView(filters);
-            HorizontalScrollView tScroll = new HorizontalScrollView(this);
-            tScroll.setHorizontalScrollBarEnabled(false);
-            tScroll.addView(tools);
+            HorizontalScrollView fScroll = Ui.hScroll(this, filters);
+            HorizontalScrollView tScroll = Ui.hScroll(this, tools);
             content.addView(fScroll);
             content.addView(tScroll);
         }

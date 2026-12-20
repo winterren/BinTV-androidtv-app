@@ -227,7 +227,21 @@ final class Ui {
     static View gap(Context c,int height){View v=new View(c);v.setLayoutParams(new LinearLayout.LayoutParams(1,dp(c,height)));return v;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     static LinearLayout panel(Context c){LinearLayout l=column(c);l.setBackground(rounded(c,SURFACE,LINE,1,12));padding(l,16);return l;}
-    static ScrollView scroll(Context c,View child){ScrollView s=new ScrollView(c);s.setFillViewport(true);s.setClipToPadding(true);s.setClipChildren(true);s.setVerticalScrollBarEnabled(false);s.addView(child);return s;}
+    static ScrollView scroll(Context c,View child){
+        ScrollView s=new ScrollView(c);
+        s.setFillViewport(true);s.setClipToPadding(true);s.setClipChildren(true);
+        s.setVerticalScrollBarEnabled(false);
+        s.setFocusable(false);s.setFocusableInTouchMode(false);
+        s.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        s.addView(child);return s;
+    }
+    static HorizontalScrollView hScroll(Context c,View child){
+        HorizontalScrollView h=new HorizontalScrollView(c);
+        h.setHorizontalScrollBarEnabled(false);
+        h.setFocusable(false);h.setFocusableInTouchMode(false);
+        h.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        h.addView(child);return h;
+    }
 
     /** 主按钮：BT 翡翠绿实心，聚焦柔和提亮（无白框） */
     static Button primary(Context c,String value,Runnable action){

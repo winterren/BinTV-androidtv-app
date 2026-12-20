@@ -187,4 +187,42 @@ public class StoreHistoryTest {
         live.url = "https://stream.example/cctv5.m3u8";
         assertEquals("https://stream.example/cctv5.m3u8", Store.itemKey(live));
     }
+
+    @Test public void rememberKeepsOnlyLatestEpisodePerSeries() {
+        Store store = new Store(new MemPrefs());
+        store.remember(item("隐瞒之事 · 第01集", "https://cdn.example/ep1.m3u8"), 120_000);
+        store.remember(item("星际穿越 · 正片", "https://cdn.example/interstellar.m3u8"), 300_000);
+        store.remember(item("隐瞒之事 · 第03集", "https://cdn.example/ep3.m3u8"), 45_000);
+
+        List<Catalog.Item> history = store.items("history");
+        assertEquals(2, history.size());
+        assertEquals("隐瞒之事 · 第03集", history.get(0).title);
+        assertEquals("https://cdn.example/ep3.m3u8", history.get(0).url);
+        assertEquals(45_000, store.position("https://cdn.example/ep3.m3u8"));
+        assertEquals("星际穿越 · 正片", history.get(1).title);
+    }
+
+    @Test public void rememberKeepsDistinctLiveChannels() {
+        Store store = new Store(new MemPrefs());
+        Catalog.Item c1 = item("CCTV1", "https://live.example/1.m3u8"); c1.live = true;
+        Catalog.Item c5 = item("CCTV5", "https://live.example/5.m3u8"); c5.live = true;
+        store.remember(c1, 0);
+        store.remember(c5, 0);
+        assertEquals(2, store.items("history").size());
+    }
+
+    @Test public void itemsHistoryDeduplicatesLegacyDuplicateEpisodes() throws Exception {
+        MemPrefs prefs = new MemPrefs();
+        org.json.JSONArray raw = new org.json.JSONArray();
+        raw.put(item("狂飙 · 第05集", "https://cdn.example/kb5.m3u8").json());
+        raw.put(item("狂飙 · 第02集", "https://cdn.example/kb2.m3u8").json());
+        raw.put(item("狂飙 · 第01集", "https://cdn.example/kb1.m3u8").json());
+        prefs.edit().putString("history", raw.toString()).apply();
+
+        Store store = new Store(prefs);
+        List<Catalog.Item> history = store.items("history");
+        assertEquals(1, history.size());
+        assertEquals("狂飙 · 第05集", history.get(0).title);
+        assertEquals(1, store.array("history").length());
+    }
 }

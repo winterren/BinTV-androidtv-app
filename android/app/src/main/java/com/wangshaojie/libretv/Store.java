@@ -62,8 +62,24 @@ public final class Store {
     public long position(String url){return prefs.getLong("position:"+url,0);}
     public JSONObject exportPositions(){JSONObject out=new JSONObject();for(Catalog.Item item:items("history"))try{if(!item.url.isEmpty())out.put(item.url,position(item.url));}catch(Exception ignored){}return out;}
     public void importPositions(JSONObject data){if(data==null)return;SharedPreferences.Editor editor=prefs.edit();for(Iterator<String> keys=data.keys();keys.hasNext();){String url=keys.next();if(Catalog.httpUrl(url,null)!=null)editor.putLong("position:"+url,Math.max(0,data.optLong(url)));}editor.apply();}
+    public static String historyKey(Catalog.Item item){
+        if(item.live)return "live:"+item.url;
+        String series=Catalog.titleKey(Catalog.seriesTitle(item));
+        if(!series.isEmpty())return "series:"+series;
+        return "url:"+item.url;
+    }
     public void remember(Catalog.Item item,long position){
-        prefs.edit().putLong("position:"+item.url,item.live?0:position).apply();JSONArray next=new JSONArray();next.put(item.json());JSONArray previous=array("history");for(int n=0;n<previous.length()&&next.length()<60;n++){JSONObject j=previous.optJSONObject(n);if(j!=null&&!j.optString("url").equals(item.url))next.put(j);}put("history",next);
+        prefs.edit().putLong("position:"+item.url,item.live?0:position).apply();
+        String key=historyKey(item);
+        JSONArray next=new JSONArray();next.put(item.json());
+        JSONArray previous=array("history");
+        for(int n=0;n<previous.length()&&next.length()<60;n++){
+            JSONObject j=previous.optJSONObject(n);
+            if(j==null)continue;
+            Catalog.Item prev=Catalog.Item.from(j);
+            if(!j.optString("url").equals(item.url)&&!historyKey(prev).equals(key))next.put(j);
+        }
+        put("history",next);
     }
     public boolean favorite(Catalog.Item item){JSONArray a=array("favorites");for(int n=0;n<a.length();n++)if(a.optJSONObject(n)!=null&&itemKey(Catalog.Item.from(a.optJSONObject(n))).equals(itemKey(item)))return true;return false;}
     public void toggleFavorite(Catalog.Item item){JSONArray a=array("favorites"),next=new JSONArray();boolean found=false;for(int n=0;n<a.length();n++){JSONObject j=a.optJSONObject(n);if(j==null)continue;if(itemKey(Catalog.Item.from(j)).equals(itemKey(item)))found=true;else next.put(j);}if(!found)next.put(item.json());put("favorites",next);}
@@ -77,5 +93,22 @@ public final class Store {
     public boolean removeHistory(String url){JSONArray old=array("history"),next=new JSONArray();boolean removed=false;for(int n=0;n<old.length();n++){JSONObject j=old.optJSONObject(n);if(j==null)continue;if(!removed&&j.optString("url").equals(url)){removed=true;continue;}next.put(j);}if(removed){put("history",next);prefs.edit().remove("position:"+url).apply();}return removed;}
     /** 清空全部观看记录（连带清掉这些记录的续播进度） */
     public int clearHistory(){JSONArray old=array("history");SharedPreferences.Editor editor=prefs.edit();for(int n=0;n<old.length();n++){JSONObject j=old.optJSONObject(n);if(j!=null&&!j.optString("url").isEmpty())editor.remove("position:"+j.optString("url"));}editor.putString("history","[]").apply();return old.length();}
-    public List<Catalog.Item> items(String key){List<Catalog.Item> out=new ArrayList<>();JSONArray a=array(key);for(int n=0;n<a.length();n++)if(a.optJSONObject(n)!=null)out.add(Catalog.Item.from(a.optJSONObject(n)));return out;}
+    public List<Catalog.Item> items(String key){
+        List<Catalog.Item> out=new ArrayList<>();JSONArray a=array(key);
+        if("history".equals(key)){
+            Set<String> seen=new HashSet<>();
+            JSONArray cleaned=new JSONArray();
+            boolean changed=false;
+            for(int n=0;n<a.length();n++){
+                JSONObject j=a.optJSONObject(n);if(j==null)continue;
+                Catalog.Item item=Catalog.Item.from(j);
+                if(seen.add(historyKey(item))){out.add(item);cleaned.put(j);}
+                else changed=true;
+            }
+            if(changed)put("history",cleaned);
+            return out;
+        }
+        for(int n=0;n<a.length();n++)if(a.optJSONObject(n)!=null)out.add(Catalog.Item.from(a.optJSONObject(n)));
+        return out;
+    }
 }
