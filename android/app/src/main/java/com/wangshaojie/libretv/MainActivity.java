@@ -61,6 +61,9 @@ public final class MainActivity extends Activity {
     private String sourceFilter = "all";
     private int lastSourceIndex = -1;
     private View lastContentFocus;
+    private AppUpdater.ReleaseInfo latestRelease;
+    private File pendingInstallApk;
+    private boolean checkingUpdate;
     private int homeFavCount = -1, homeHistCount = -1;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockTick = new Runnable() {
@@ -215,6 +218,7 @@ public final class MainActivity extends Activity {
         restorePage(b);
         if (!tv) { root.setFocusableInTouchMode(true); root.requestFocus(); }
         syncOfficialSources(false);
+        checkUpdate(false);
 
         String crash = LibreTvApplication.pendingCrash(this);
         if (!crash.isEmpty()) root.post(() -> {
@@ -972,6 +976,10 @@ public final class MainActivity extends Activity {
         body.addView(headerRow);
 
         // 3×3 完全对称大屏磁贴宫格（每张卡片尺寸、圆角、视觉完全统一，边缘齐平）
+        boolean hasNewUpdate = AppUpdater.isNewer(latestRelease, BuildConfig.VERSION_CODE);
+        String updateSub = hasNewUpdate
+                ? ("发现新版本 v" + latestRelease.versionName + "，点击下载更新")
+                : ("当前 v" + BuildConfig.VERSION_NAME + " · 检查 GitHub 新版");
         Object[][] tiles = {
                 {"favorites", "star", "我的收藏", "收藏的影片与直播频道", favCount > 0 ? (favCount + " 项") : ""},
                 {"history", "history", "观看记录", "点播自动保存续播进度", histCount > 0 ? (histCount + " 条") : ""},
@@ -980,8 +988,8 @@ public final class MainActivity extends Activity {
                 {"discover", "discover", "首页片单来源", cmsOnly ? "当前：仅已启用片源" : "当前：豆瓣热门优先", ""},
                 {"transfer", "transfer", "配置导入 / 导出", "备份或迁移源、收藏与记录", ""},
                 {"cache", "trash", "清理缓存", "清除片单推荐与封面缓存", ""},
-                {"privacy", "lock", "隐私与许可", "本地数据说明与开源协议", ""},
-                {"about", "strawhat", "关于 彬tv", "版本 " + BuildConfig.VERSION_NAME + " · 无广告", ""}
+                {"about", "strawhat", "关于与许可", "本地无广告 · 开源许可说明", ""},
+                {"update", "update", "检查更新", updateSub, hasNewUpdate ? "有新版" : ""}
         };
 
         int cols = tv ? 3 : 2;
@@ -1051,8 +1059,156 @@ public final class MainActivity extends Activity {
         else if ("discover".equals(key)) recommendSettings();
         else if ("transfer".equals(key)) transfer();
         else if ("cache".equals(key)) confirmClearCache();
-        else if ("privacy".equals(key)) privacy();
         else if ("about".equals(key)) about();
+        else if ("update".equals(key)) checkUpdate(true);
+    }
+
+    // ================= 应用内检查更新与下载安装（GitHub update.json） =================
+
+    private void checkUpdate(boolean manual) {
+        if (checkingUpdate) {
+            if (manual) Ui.toast(this, "正在检查更新，请稍候…");
+            return;
+        }
+        checkingUpdate = true;
+        if (manual) {
+            Ui.toast(this, "正在检查 GitHub 最新版本…");
+            if (status != null) status.setText("正在检查 GitHub 更新清单…");
+        }
+        workers.submit(() -> {
+            AppUpdater.ReleaseInfo info = null;
+            Exception err = null;
+            try {
+                info = AppUpdater.fetchLatest();
+            } catch (Exception e) {
+                err = e;
+            }
+            final AppUpdater.ReleaseInfo found = info;
+            final Exception failure = err;
+            runOnUiThread(() -> {
+                checkingUpdate = false;
+                if (isFinishing() || isDestroyed()) return;
+                if (found != null) latestRelease = found;
+                if (page.equals("my") && found != null && AppUpdater.isNewer(found, BuildConfig.VERSION_CODE)) {
+                    restoring = true;
+                    try { mine(); } finally { restoring = false; }
+                }
+                if (!manual) return;
+                if (failure != null || found == null) {
+                    if (status != null) status.setText("检查更新失败，请稍后重试");
+                    UiDialog.message(this, "检查更新失败",
+                            "暂时无法连接到 GitHub 更新清单：" + (failure == null ? "未知错误" : error(failure)) + "\n请检查网络后重试。");
+                    return;
+                }
+                if (AppUpdater.isNewer(found, BuildConfig.VERSION_CODE)) {
+                    if (status != null) status.setText("发现新版本 v" + found.versionName);
+                    showUpdateDialog(found);
+                } else {
+                    if (status != null) status.setText("当前已是最新版本 v" + BuildConfig.VERSION_NAME);
+                    StringBuilder msg = new StringBuilder();
+                    msg.append("当前版本：彬tv v").append(BuildConfig.VERSION_NAME)
+                            .append("（Build ").append(BuildConfig.VERSION_CODE).append("）\n")
+                            .append("云端最新：v").append(found.versionName);
+                    if (!found.publishedAt.isEmpty()) msg.append("（").append(found.publishedAt).append("）");
+                    UiDialog.message(this, "已是最新版本", msg.toString());
+                }
+            });
+        });
+    }
+
+    private void showUpdateDialog(AppUpdater.ReleaseInfo info) {
+        LinearLayout box = Ui.column(this);
+        String sizeStr = info.sizeBytes > 0
+                ? String.format(Locale.US, " · %.2f MB", info.sizeBytes / (1024f * 1024f))
+                : "";
+        String dateStr = info.publishedAt.isEmpty() ? "" : (" · " + info.publishedAt);
+        box.addView(Ui.label(this,
+                "v" + BuildConfig.VERSION_NAME + "  →  v" + info.versionName + sizeStr + dateStr,
+                14, Ui.ACCENT_LIGHT));
+        box.addView(Ui.gap(this, 10));
+        if (!info.notes.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < info.notes.size(); i++) {
+                if (i > 0) sb.append("\n");
+                sb.append("• ").append(info.notes.get(i));
+            }
+            TextView notesView = Ui.label(this, sb.toString(), 14, Ui.TEXT);
+            notesView.setLineSpacing(Ui.dp(this, 4), 1);
+            ScrollView sv = Ui.scroll(this, notesView);
+            box.addView(sv, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            box.addView(Ui.label(this, "包含功能优化与问题修复，建议更新。", 14, Ui.MUTED));
+        }
+        UiDialog.form(this, "发现新版本 v" + info.versionName, box, "稍后再说", "立即更新", () -> {
+            downloadAndInstallUpdate(info);
+            return true;
+        });
+    }
+
+    private void downloadAndInstallUpdate(AppUpdater.ReleaseInfo info) {
+        final java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
+        LinearLayout body = Ui.column(this);
+        TextView progText = Ui.label(this, "正在连接下载地址…", 14, Ui.TEXT);
+        body.addView(progText);
+        body.addView(Ui.gap(this, 12));
+
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        bar.setProgress(0);
+        android.graphics.drawable.ClipDrawable clip = new android.graphics.drawable.ClipDrawable(
+                new Ui.BarDrawable(Ui.ACCENT, Ui.ACCENT_LIGHT, Ui.dp(this, 6)),
+                Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL);
+        android.graphics.drawable.LayerDrawable layers = new android.graphics.drawable.LayerDrawable(
+                new android.graphics.drawable.Drawable[]{new Ui.TrackDrawable(Ui.CHIP, Ui.dp(this, 6)), clip});
+        layers.setId(0, android.R.id.background);
+        layers.setId(1, android.R.id.progress);
+        bar.setProgressDrawable(layers);
+        body.addView(bar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 10)));
+        body.addView(Ui.gap(this, 8));
+        TextView hint = Ui.label(this, "下载完成后将自动校验 SHA-256 并拉起系统安装器", 12, Ui.MUTED);
+        body.addView(hint);
+
+        Dialog dlg = UiDialog.custom(this, "正在下载 v" + info.versionName, body, null, null);
+        dlg.setCancelable(false);
+        dlg.setOnDismissListener(d -> cancelled.set(true));
+
+        workers.submit(() -> {
+            try {
+                File apk = AppUpdater.downloadApk(this, info, (done, total) -> runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !dlg.isShowing()) return;
+                    if (total > 0) {
+                        int pct = (int) Math.min(100, done * 100L / total);
+                        bar.setProgress((int) Math.min(1000, done * 1000L / total));
+                        progText.setText(String.format(Locale.US, "正在下载 %d%%  ·  %.2f MB / %.2f MB",
+                                pct, done / (1024f * 1024f), total / (1024f * 1024f)));
+                    } else {
+                        progText.setText(String.format(Locale.US, "正在下载 %.2f MB…", done / (1024f * 1024f)));
+                    }
+                }), cancelled);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    dlg.setOnDismissListener(null);
+                    if (dlg.isShowing()) dlg.dismiss();
+                    if (cancelled.get()) return;
+                    pendingInstallApk = apk;
+                    Ui.toast(this, "校验通过，正在拉起安装器…");
+                    if (AppUpdater.launchInstall(this, apk)) {
+                        pendingInstallApk = null;
+                    }
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    dlg.setOnDismissListener(null);
+                    if (dlg.isShowing()) dlg.dismiss();
+                    if (cancelled.get()) {
+                        Ui.toast(this, "已取消下载更新");
+                        return;
+                    }
+                    UiDialog.message(this, "下载更新失败", error(e));
+                });
+            }
+        });
     }
 
     private void confirmClearCache() {
@@ -1962,8 +2118,8 @@ public final class MainActivity extends Activity {
 
     private void about() {
         LinearLayout body = Ui.column(this);
-        body.addView(Ui.label(this, "彬tv · 暗夜影院 TV 深度定制版\n专为 Android TV 遥控器打造\n\n特色功能：\n• 极窄深色图标侧栏 + 右上角实时时钟\n• 独立「搜索」栏目：内置 26 键 / T9 九宫格键盘 + 拼音首字母实时影视联想\n• 影院渐变沉浸式大屏播放器\n• 预置 15 个点播源 + 5 个实测可播直播源\n\n基于 wangshaojie/LibreTV-App (AGPL-3.0-or-later)", 14, Ui.MUTED));
-        UiDialog.custom(this, getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME, body, null, null);
+        body.addView(Ui.label(this, "彬tv v" + BuildConfig.VERSION_NAME + "（Build " + BuildConfig.VERSION_CODE + "）\n面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台\n\n隐私与本地存储：\n• 源配置、收藏、观看记录与续播进度全部保存在设备本地\n• 无账号、无广告、无遥测\n\n开源许可：\n基于 LibreSpark/LibreTV 与 wangshaojie/LibreTV-App 衍生开发，遵循 AGPL-3.0-or-later 协议。", 14, Ui.MUTED));
+        UiDialog.custom(this, "关于 彬tv 与开源许可", body, null, null);
     }
 
     private String error(Exception e) { return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }
@@ -1971,6 +2127,13 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (store == null) return;
+        // 授权「安装未知应用」后返回时，自动继续拉起刚才下载好的更新包
+        if (pendingInstallApk != null && pendingInstallApk.exists()
+                && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            File apk = pendingInstallApk;
+            pendingInstallApk = null;
+            AppUpdater.launchInstall(this, apk);
+        }
         channelHealth = store.object("channel-health");
         // 注意：搜索页绝不在 onResume 重建，防止从详情页回来丢掉搜索词与结果！
         if (page.equals("favorites") || page.equals("history")) {

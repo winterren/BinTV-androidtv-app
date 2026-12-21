@@ -4,7 +4,7 @@
 
 ### 面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台
 
-[![Version](https://img.shields.io/badge/version-2.2.9--tv-34d399?style=flat-square)](android/app/build.gradle)
+[![Version](https://img.shields.io/badge/version-2.3.0--tv-34d399?style=flat-square)](android/app/build.gradle)
 [![Android](https://img.shields.io/badge/Android%20TV-5.0%2B-34d399?style=flat-square&logo=android&logoColor=black)](android/)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue?style=flat-square)](LICENSE)
 
@@ -42,7 +42,7 @@
 - **首页与「我的」大屏重塑**
   - 首页去除冗余头图，直接以「最近观看 → 我的收藏 → 高分佳片 → 热门电影 → 热播剧集」暗夜海报流呈现。
   - 无封面卡片采用 8 组低饱和莫兰迪双色渐变 + 居中大号首字 / 短台标（如 `CCTV5`、`CGTN`）。
-  - 「我的」页面采用无边框标题行 + **3×3 对称大屏磁贴宫格**（我的收藏、观看记录、源管理、批量测活、首页片单来源、配置导入/导出、清理缓存、隐私与许可、关于），从子页按返回键精准回到原磁贴并还原焦点。
+  - 「我的」页面采用无边框标题行 + **3×3 对称大屏磁贴宫格**（我的收藏、观看记录、源管理、批量测活、首页片单来源、配置导入/导出、清理缓存、关于与许可、检查更新），支持应用内检查 GitHub 固定清单 [`update.json`](update.json) 并一键下载校验安装新版本，从子页按返回键精准回到原磁贴并还原焦点。
 - **影院级沉浸播放器**
   - 全宽顶部/底部暗色渐变遮罩、实时时钟、无边框图文胶囊控制条、直播态隐藏进度条、菜单键呼出选集。
   - **5 档渐进长按快进/快退**（前慢后快预览拖拽：10s → 25s → 60s → 150s → 300s），轻松精准定位长片进度。
@@ -85,7 +85,7 @@
 
 ### 如何导入源（含让 AI 帮你一键导入）
 
-1. **直接使用预置包**：下载 GitHub Releases 中的 `BinTV-v2.2.9-tv-universal.apk` 安装到电视，首次打开已自带上述 20 个源，无需手动录入。
+1. **直接使用预置包**：下载 GitHub Releases 中的 `BinTV-v2.3.0-tv-universal.apk` 安装到电视，首次打开已自带上述 20 个源，无需手动录入。
 2. **让 AI 帮你整理、测活并生成可导入的配置文件**：
    - 将上面的源清单（或你自己收集的新源）直接发给任意 AI 助手（如 Claude / ChatGPT / Antigravity / Cursor），复制下面这段提示词：
      > 请帮我按彬tv（BinTV）的配置格式，把以下点播源和直播源生成为一个 `BinTV-sources.json` 文件（如果可以顺便帮我测活剔除不可用地址）。格式要求：顶层对象包含 `sources`（点播数组，每项含 `name`、`url`、`type:"vod"`、`enabled:true`）和 `liveSources`（直播数组，每项含 `name`、`url`、`type:"live"`、`enabled:true`）。

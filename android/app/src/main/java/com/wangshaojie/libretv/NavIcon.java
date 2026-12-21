@@ -182,6 +182,11 @@ final class NavIcon extends Drawable {
             Path door=new Path();door.moveTo(11f,4.5f);door.lineTo(5.5f,4.5f);door.lineTo(5.5f,19.5f);door.lineTo(11f,19.5f);canvas.drawPath(door,paint);
             canvas.drawLine(10.5f,12f,19.5f,12f,paint);
             canvas.drawLine(15.8f,8.4f,19.5f,12f,paint);canvas.drawLine(15.8f,15.6f,19.5f,12f,paint);
+        } else if(name.equals("update")){
+            // 检查更新（圆弧刷新 + 向下下载箭头）
+            canvas.drawLine(12f,4.5f,12f,14.5f,paint);
+            canvas.drawLine(8.2f,10.8f,12f,14.5f,paint);canvas.drawLine(15.8f,10.8f,12f,14.5f,paint);
+            Path tray=new Path();tray.moveTo(5f,15.5f);tray.lineTo(5f,19f);tray.lineTo(19f,19f);tray.lineTo(19f,15.5f);canvas.drawPath(tray,paint);
         } else {
             // my / user
             canvas.drawCircle(12,7.5f,3.8f,paint);canvas.drawArc(4.5f,13.5f,19.5f,25.5f,180,180,false,paint);
