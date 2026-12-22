@@ -85,6 +85,7 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         store = new Store(this);
         if (Ui.tv(this)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        else setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         boolean tv = Ui.tv(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -2117,9 +2118,43 @@ public final class MainActivity extends Activity {
     }
 
     private void about() {
+        String mode = Ui.uiMode(this);
+        String modeLabel = "tv".equals(mode) ? "强制 TV 大屏模式"
+                : ("phone".equals(mode) ? "强制手机模式" : ("自动检测（当前：" + (Ui.tv(this) ? "TV 模式" : "手机模式") + "）"));
         LinearLayout body = Ui.column(this);
-        body.addView(Ui.label(this, "彬tv v" + BuildConfig.VERSION_NAME + "（Build " + BuildConfig.VERSION_CODE + "）\n面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台\n\n隐私与本地存储：\n• 源配置、收藏、观看记录与续播进度全部保存在设备本地\n• 无账号、无广告、无遥测\n\n开源许可：\n基于 LibreSpark/LibreTV 与 wangshaojie/LibreTV-App 衍生开发，遵循 AGPL-3.0-or-later 协议。", 14, Ui.MUTED));
-        UiDialog.custom(this, "关于 彬tv 与开源许可", body, null, null);
+        body.addView(Ui.label(this,
+                "彬tv v" + BuildConfig.VERSION_NAME + "（Build " + BuildConfig.VERSION_CODE + "）\n"
+                        + "面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台\n\n"
+                        + "当前界面模式：" + modeLabel + "\n"
+                        + "（如手机固件魔改的盒子被识别为手机端，可点下方「界面模式」强制切到 TV 模式）\n\n"
+                        + "隐私与本地存储：\n"
+                        + "• 源配置、收藏、观看记录与续播进度全部保存在设备本地\n"
+                        + "• 无账号、无广告、无遥测\n\n"
+                        + "开源许可：\n"
+                        + "基于 LibreSpark/LibreTV 与 wangshaojie/LibreTV-App 衍生开发，遵循 AGPL-3.0-or-later 协议。",
+                14, Ui.MUTED));
+        UiDialog.custom(this, "关于 彬tv 与开源许可", body, "界面模式", this::pickUiMode);
+    }
+
+    private void pickUiMode() {
+        final String[] keys = {"auto", "tv", "phone"};
+        final String[] labels = {
+                "自动检测（默认 · 按系统识别）",
+                "强制 TV 大屏模式（适配手机魔改固件盒子）",
+                "强制手机触控模式"
+        };
+        String cur = Ui.uiMode(this);
+        int checked = "tv".equals(cur) ? 1 : ("phone".equals(cur) ? 2 : 0);
+        UiDialog.list(this, "选择界面模式", labels, checked, idx -> {
+            String next = keys[idx];
+            if (next.equals(cur)) return;
+            Ui.setUiMode(this, next);
+            Ui.toast(this, "已切换为" + ("tv".equals(next) ? "强制 TV 模式" : ("phone".equals(next) ? "强制手机模式" : "自动检测")) + "，正在重新加载…");
+            Intent restart = new Intent(this, MainActivity.class);
+            restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(restart);
+            finish();
+        });
     }
 
     private String error(Exception e) { return e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }

@@ -42,8 +42,39 @@ final class Ui {
         DARK         = Color.rgb(12, 14, 17),
         DARK_CARD    = Color.rgb(24, 28, 34);
 
+    private static volatile String cachedUiMode;
+
     static int dp(Context c,int n){return Math.round(c.getResources().getDisplayMetrics().density*n);}
-    static boolean tv(Context c){return ((UiModeManager)c.getSystemService(Context.UI_MODE_SERVICE)).getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION;}
+
+    /** 读取界面模式偏好：auto（自动检测）/ tv（强制 TV 大屏）/ phone（强制手机） */
+    static String uiMode(Context c){
+        String m=cachedUiMode;
+        if(m==null){
+            m=c.getApplicationContext().getSharedPreferences("libretv",Context.MODE_PRIVATE).getString("ui-mode","auto");
+            cachedUiMode=m;
+        }
+        return m;
+    }
+
+    static void setUiMode(Context c,String mode){
+        String normalized=("tv".equals(mode)||"phone".equals(mode))?mode:"auto";
+        cachedUiMode=normalized;
+        c.getApplicationContext().getSharedPreferences("libretv",Context.MODE_PRIVATE)
+                .edit().putString("ui-mode",normalized).apply();
+    }
+
+    static boolean isSystemTv(Context c){
+        UiModeManager mgr=(UiModeManager)c.getSystemService(Context.UI_MODE_SERVICE);
+        return mgr!=null&&mgr.getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    static boolean resolveTv(String mode,boolean systemTv){
+        if("tv".equals(mode))return true;
+        if("phone".equals(mode))return false;
+        return systemTv;
+    }
+
+    static boolean tv(Context c){return resolveTv(uiMode(c),isSystemTv(c));}
 
     /** 圆角色块（默认 10dp 圆角；stroke != 0 时画 1dp 细描边）。 */
     static GradientDrawable shape(int color,int stroke){return shape(color,stroke,10);}
