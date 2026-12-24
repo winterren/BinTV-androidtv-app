@@ -1,15 +1,16 @@
 {
-  "versionCode": 42,
-  "versionName": "2.3.1-tv",
-  "tag": "v2.3.1",
-  "apkName": "BinTV-v2.3.1-tv-universal.apk",
-  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.3.1/BinTV-v2.3.1-tv-universal.apk",
-  "sha256": "e094bfdef8632e557d8d6edff7eb396ccb654d2f4d28b978f90475c8a589ac26",
-  "sizeBytes": 4223016,
-  "publishedAt": "2026-12-22",
+  "versionCode": 43,
+  "versionName": "2.3.2-tv",
+  "tag": "v2.3.2",
+  "apkName": "BinTV-v2.3.2-tv-universal.apk",
+  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.3.2/BinTV-v2.3.2-tv-universal.apk",
+  "sha256": "19b624169d2df95e21998f16ead9e8889c9050024f09bb8364ad4707e9f85798",
+  "sizeBytes": 4307453,
+  "publishedAt": "2026-12-24",
   "notes": [
-    "新增隐藏式「界面模式」强制切换开关（我的 → 关于与许可 → 界面模式）",
-    "支持手机固件魔改的电视盒子与投影仪强制切换为 TV 大屏模式（自动检测 / 强制 TV / 强制手机），切换后自动重载立即生效",
-    "已安装 v2.3.0 的设备可直接在「我的 → 检查更新」内在线一键升级至本版本"
+    "全比例统一极简草帽图标与封面素材，修复部分 Android TV 桌面大矩形横幅未生效问题",
+    "将 TV 16:9 横幅改为标准多分辨率直出 PNG（mdpi～xxxhdpi），并在 application 与 MainActivity 同时声明 banner 与 logo",
+    "补齐 mipmap 全密度方形/圆形图标、Android 8+ 自适应矢量图标、Android 13+ 单色图标与 Android 12+ 启动屏图标",
+    "同步替换仓库内剩余 Web/PWA/桌面端图标与 4:3 播放器默认封面为统一草帽风格"
   ]
 }

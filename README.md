@@ -4,7 +4,7 @@
 
 ### 面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台
 
-[![Version](https://img.shields.io/badge/version-2.3.1--tv-34d399?style=flat-square)](android/app/build.gradle)
+[![Version](https://img.shields.io/badge/version-2.3.2--tv-34d399?style=flat-square)](android/app/build.gradle)
 [![Android](https://img.shields.io/badge/Android%20TV-5.0%2B-34d399?style=flat-square&logo=android&logoColor=black)](android/)
 [![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue?style=flat-square)](LICENSE)
 
@@ -31,7 +31,7 @@
 - **暗夜影院大屏 UI**
   - 极窄深色左侧图标导航栏（首页 / 电影 / 剧集 / 直播 / 搜索 / 我的）+ 右上角悬浮实时时钟。
   - 无刺眼白框、无溢出裁切的柔和翠绿聚焦态与平滑微缩放反馈；弹窗采用单焦点高亮按钮，杜绝误判遥控器选中项。
-  - 极简单色草帽应用图标与 TV Launcher 横幅。
+  - 全比例极简单色草帽应用图标、圆形/自适应图标、Android 12+ 启动屏与 TV Launcher 16:9 宽屏横幅。
 - **独立常驻「搜索」栏目**
   - 独立于浏览页的常驻搜索工作台，切换详情页或返回时输入内容与结果不丢失。
   - 内置 **26 键 / T9 九宫格** 遥控器虚拟键盘 + 拼音首字母影视联想（如 `KB → 狂飙`），无需频繁唤起系统输入法。
@@ -85,7 +85,7 @@
 
 ### 如何导入源（含让 AI 帮你一键导入）
 
-1. **直接使用预置包**：下载 GitHub Releases 中的 `BinTV-v2.3.1-tv-universal.apk` 安装到电视，首次打开已自带上述 20 个源，无需手动录入。
+1. **直接使用预置包**：下载 GitHub Releases 中的 `BinTV-v2.3.2-tv-universal.apk` 安装到电视，首次打开已自带上述 20 个源，无需手动录入。
 2. **让 AI 帮你整理、测活并生成可导入的配置文件**：
    - 将上面的源清单（或你自己收集的新源）直接发给任意 AI 助手（如 Claude / ChatGPT / Antigravity / Cursor），复制下面这段提示词：
      > 请帮我按彬tv（BinTV）的配置格式，把以下点播源和直播源生成为一个 `BinTV-sources.json` 文件（如果可以顺便帮我测活剔除不可用地址）。格式要求：顶层对象包含 `sources`（点播数组，每项含 `name`、`url`、`type:"vod"`、`enabled:true`）和 `liveSources`（直播数组，每项含 `name`、`url`、`type:"live"`、`enabled:true`）。
