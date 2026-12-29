@@ -1440,20 +1440,60 @@ public final class MainActivity extends Activity {
     }
 
     private void pickCacheLimit() {
-        final int[] limits = {1024, 1536, 2560, 4096, 5120, 8192};
-        final String[] labels = {"1.0 GB", "1.5 GB", "2.5 GB（默认推荐）", "4.0 GB", "5.0 GB", "8.0 GB"};
-        int cur = store.cacheLimitMb();
-        int checked = 2;
-        for (int i = 0; i < limits.length; i++) if (limits[i] == cur) checked = i;
-        UiDialog.list(this, "设置离线缓存总容量上限", labels, checked, n -> {
-            store.setCacheLimitMb(limits[n]);
-            Ui.toast(this, "离线缓存上限已调整为 " + VideoCache.formatLimitMb(limits[n]));
+        int curMb = store.cacheLimitMb();
+        long usedBytes = VideoCache.get(this).totalUsedBytes();
+        long freeBytes = getFilesDir().getUsableSpace();
+
+        LinearLayout box = Ui.column(this);
+        box.addView(Ui.label(this,
+                "当前已用 " + VideoCache.formatBytes(usedBytes) + "  ·  设备剩余可用 " + VideoCache.formatBytes(freeBytes),
+                12, Ui.MUTED));
+        box.addView(Ui.gap(this, 10));
+
+        LinearLayout inputRow = Ui.row(this);
+        final EditText input = Ui.input(this, "输入容量（如 2.5）");
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        input.setText(VideoCache.formatLimitGbInput(curMb));
+        input.setSelection(input.getText().length());
+        inputRow.addView(input, new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1));
+
+        TextView unit = Ui.label(this, "GB", 15, Ui.TEXT);
+        unit.setTypeface(null, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams uLp = new LinearLayout.LayoutParams(-2, -2);
+        uLp.setMargins(Ui.dp(this, 10), 0, Ui.dp(this, 4), 0);
+        inputRow.addView(unit, uLp);
+        box.addView(inputRow);
+        box.addView(Ui.gap(this, 6));
+        box.addView(Ui.label(this, "可自由输入任意数字（范围 0.1 ~ 512 GB，支持小数，默认 2.5 GB）", 12, Ui.FAINT));
+        box.addView(Ui.gap(this, 10));
+
+        // 快捷填入参考（仍可在上方自由修改为任意数字）
+        LinearLayout quickRow = Ui.row(this);
+        for (String preset : new String[]{"1", "2.5", "5", "10"}) {
+            Button chip = Ui.chipOutline(this, preset + " GB", false, () -> {
+                input.setText(preset);
+                input.setSelection(input.getText().length());
+            });
+            quickRow.addView(chip);
+        }
+        box.addView(Ui.hScroll(this, quickRow), new LinearLayout.LayoutParams(-1, -2));
+
+        UiDialog.form(this, "设置离线缓存容量上限", box, null, null, "取消", "保存", input, false, () -> {
+            String raw = input.getText().toString();
+            int nextMb = VideoCache.parseLimitGbToMb(raw);
+            if (nextMb <= 0) {
+                Ui.toast(this, "请输入 0.1 ~ 512 之间的有效数字（单位 GB）");
+                return false;
+            }
+            store.setCacheLimitMb(nextMb);
+            Ui.toast(this, "离线缓存上限已设为 " + VideoCache.formatLimitMb(nextMb));
             if ("settings".equals(page)) {
                 restoring = true;
                 try { settings(); } finally { restoring = false; }
             } else if ("offline".equals(page) && offlineRefreshHook != null) {
                 offlineRefreshHook.run();
             }
+            return true;
         });
     }
 

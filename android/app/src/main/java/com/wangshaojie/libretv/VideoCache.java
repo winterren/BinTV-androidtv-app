@@ -1010,13 +1010,34 @@ final class VideoCache {
         return String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
     }
 
-    static String formatLimitMb(int mb) {
-        if (mb >= 1024) {
-            double gb = mb / 1024.0;
-            return Math.abs(gb - Math.round(gb)) < 0.01
-                    ? String.format(Locale.US, "%.0f GB", gb)
-                    : String.format(Locale.US, "%.1f GB", gb);
+    /** 解析用户输入的 GB 容量字符串（支持小数如 "2.5"、"0.5"、"10"、"3.2GB"），非法返回 -1。 */
+    static int parseLimitGbToMb(String raw) {
+        if (raw == null) return -1;
+        String s = raw.trim().toUpperCase(Locale.ROOT);
+        if (s.endsWith("GB")) s = s.substring(0, s.length() - 2).trim();
+        else if (s.endsWith("G")) s = s.substring(0, s.length() - 1).trim();
+        if (s.isEmpty()) return -1;
+        try {
+            double gb = Double.parseDouble(s);
+            if (Double.isNaN(gb) || Double.isInfinite(gb)) return -1;
+            if (gb < 0.1 || gb > 512.0) return -1;
+            int mb = (int) Math.round(gb * 1024.0);
+            return Math.max(Store.MIN_CACHE_LIMIT_MB, Math.min(mb, Store.MAX_CACHE_LIMIT_MB));
+        } catch (NumberFormatException e) {
+            return -1;
         }
+    }
+
+    static String formatLimitGbInput(int mb) {
+        double gb = mb / 1024.0;
+        String s = String.format(Locale.US, "%.2f", gb);
+        if (s.endsWith("00")) return s.substring(0, s.length() - 3);
+        if (s.endsWith("0")) return s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    static String formatLimitMb(int mb) {
+        if (mb >= 512) return formatLimitGbInput(mb) + " GB";
         return mb + " MB";
     }
 

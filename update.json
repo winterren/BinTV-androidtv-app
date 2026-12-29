@@ -1,15 +1,14 @@
 {
-  "versionCode": 45,
-  "versionName": "2.4.1-tv",
-  "tag": "v2.4.1",
-  "apkName": "BinTV-v2.4.1-tv-universal.apk",
-  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.1/BinTV-v2.4.1-tv-universal.apk",
-  "sha256": "6e7f1ea798063eb03f66537b6063f2bb24b6c89af20d25f172ab9cbd692ab63b",
-  "sizeBytes": 4343801,
+  "versionCode": 46,
+  "versionName": "2.4.2-tv",
+  "tag": "v2.4.2",
+  "apkName": "BinTV-v2.4.2-tv-universal.apk",
+  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.2/BinTV-v2.4.2-tv-universal.apk",
+  "sha256": "7e917af775d01fab97f32fd25ebeec268461c53ef47bd3a9eefeb9dc34b86c6",
+  "sizeBytes": 4344291,
   "publishedAt": "2026-12-30",
   "notes": [
-    "切换为独立应用包名 com.winterren.bintv，彻底避免与上游包名冲突触发手机安全检测二次重打包误报（a.gray.crackgame）",
-    "正式版签名升级为 APK Signature Scheme v1 + v2 + v3 全版本完整签名",
-    "包含 v2.4.0 全部新特性：手机端汉堡折叠菜单、选集长标题自适应防撑爆、独立「设置」页及 2.5 GB 离线缓存模式"
+    "离线缓存容量上限支持用户自由输入任意数字（单位 GB，支持小数，范围 0.1 ~ 512 GB，默认 2.5 GB），不再局限于固定档位，同时显示设备当前剩余可用空间",
+    "采用独立应用包名 com.winterren.bintv 与 v1 + v2 + v3 完整 APK 签名，避免与上游包名冲突触发手机安全检测误报"
   ]
 }

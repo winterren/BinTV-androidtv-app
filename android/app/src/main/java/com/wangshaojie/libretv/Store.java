@@ -39,10 +39,12 @@ public final class Store {
 
     // ---- 基础设置与离线缓存偏好（默认关闭缓存模式，默认上限 2.5 GB） ----
     public static final int DEFAULT_CACHE_LIMIT_MB = 2560; // 2.5 GB
+    public static final int MIN_CACHE_LIMIT_MB = 102;      // 0.1 GB
+    public static final int MAX_CACHE_LIMIT_MB = 524288;   // 512 GB
     public boolean cacheModeEnabled(){return prefs.getBoolean("cache-mode-enabled",false);}
     public void setCacheModeEnabled(boolean enabled){prefs.edit().putBoolean("cache-mode-enabled",enabled).apply();}
-    public int cacheLimitMb(){int v=prefs.getInt("cache-limit-mb",DEFAULT_CACHE_LIMIT_MB);return Math.max(512,Math.min(v,16384));}
-    public void setCacheLimitMb(int mb){prefs.edit().putInt("cache-limit-mb",Math.max(512,Math.min(mb,16384))).apply();}
+    public int cacheLimitMb(){int v=prefs.getInt("cache-limit-mb",DEFAULT_CACHE_LIMIT_MB);return Math.max(MIN_CACHE_LIMIT_MB,Math.min(v,MAX_CACHE_LIMIT_MB));}
+    public void setCacheLimitMb(int mb){prefs.edit().putInt("cache-limit-mb",Math.max(MIN_CACHE_LIMIT_MB,Math.min(mb,MAX_CACHE_LIMIT_MB))).apply();}
     public long cacheLimitBytes(){return (long)cacheLimitMb()*1024L*1024L;}
     public float defaultPlaybackSpeed(){float s=prefs.getFloat("default-playback-speed",1f);return (s>=0.5f&&s<=3f)?s:1f;}
     public void setDefaultPlaybackSpeed(float speed){prefs.edit().putFloat("default-playback-speed",(speed>=0.5f&&speed<=3f)?speed:1f).apply();}

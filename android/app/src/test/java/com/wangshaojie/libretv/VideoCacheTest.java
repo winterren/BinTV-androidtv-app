@@ -68,4 +68,20 @@ public class VideoCacheTest {
         assertEquals("348.5 MB", VideoCache.formatBytes((long) (348.5 * 1024 * 1024)));
         assertEquals("2.50 GB", VideoCache.formatBytes(2560L * 1024L * 1024L));
     }
+
+    @Test
+    public void parseCustomLimitGbSupportsDecimalsAndRejectsInvalid() {
+        assertEquals(2560, VideoCache.parseLimitGbToMb("2.5"));
+        assertEquals(3072, VideoCache.parseLimitGbToMb("3"));
+        assertEquals(12800, VideoCache.parseLimitGbToMb("12.5 GB"));
+        assertEquals(512, VideoCache.parseLimitGbToMb("0.5"));
+        assertEquals("2.5 GB", VideoCache.formatLimitMb(2560));
+        assertEquals("3 GB", VideoCache.formatLimitMb(3072));
+        assertEquals("0.5 GB", VideoCache.formatLimitMb(512));
+        assertEquals("256 MB", VideoCache.formatLimitMb(256));
+        assertEquals(-1, VideoCache.parseLimitGbToMb("0"));
+        assertEquals(-1, VideoCache.parseLimitGbToMb("-2"));
+        assertEquals(-1, VideoCache.parseLimitGbToMb("9999"));
+        assertEquals(-1, VideoCache.parseLimitGbToMb("abc"));
+    }
 }
