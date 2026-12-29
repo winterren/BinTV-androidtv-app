@@ -1,16 +1,15 @@
 {
-  "versionCode": 44,
-  "versionName": "2.4.0-tv",
-  "tag": "v2.4.0",
-  "apkName": "BinTV-v2.4.0-tv-universal.apk",
-  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.0/BinTV-v2.4.0-tv-universal.apk",
-  "sha256": "cc05cc70882ede66240745e56ce322e6824f623bcc54f04ec325915a0cc1f994",
-  "sizeBytes": 4339750,
+  "versionCode": 45,
+  "versionName": "2.4.1-tv",
+  "tag": "v2.4.1",
+  "apkName": "BinTV-v2.4.1-tv-universal.apk",
+  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.1/BinTV-v2.4.1-tv-universal.apk",
+  "sha256": "6e7f1ea798063eb03f66537b6063f2bb24b6c89af20d25f172ab9cbd692ab63b",
+  "sizeBytes": 4343801,
   "publishedAt": "2026-12-30",
   "notes": [
-    "手机端全新折叠汉堡抽屉菜单（完整展示首页/电影/剧集/直播/搜索/离线缓存/我的/设置），彻底解决底栏显示不全，TV 端界面保持零改动",
-    "全面修复选集页面长标题撑爆布局与右侧按钮被挤出屏幕问题，选集网格按标题长度自适应列数，播放器选集弹窗加滚动限高",
-    "「我的」新增独立「设置」入口，集中管理界面模式（TV/手机强制切换）、首页片单来源、默认播放倍速、播完自动连播与离线缓存",
-    "新增可选「离线缓存模式」（默认关闭，默认容量上限 2.5 GB）：详情页支持测算每集容量并离线下载（支持 HLS 与直链 MP4），提供离线缓存管理栏目，断网无网也能流畅播放"
+    "切换为独立应用包名 com.winterren.bintv，彻底避免与上游包名冲突触发手机安全检测二次重打包误报（a.gray.crackgame）",
+    "正式版签名升级为 APK Signature Scheme v1 + v2 + v3 全版本完整签名",
+    "包含 v2.4.0 全部新特性：手机端汉堡折叠菜单、选集长标题自适应防撑爆、独立「设置」页及 2.5 GB 离线缓存模式"
   ]
 }

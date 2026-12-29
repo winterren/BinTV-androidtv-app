@@ -4,11 +4,11 @@ android {
     namespace 'com.wangshaojie.libretv'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.wangshaojie.libretv'
+        applicationId 'com.winterren.bintv'
         minSdk 21
         targetSdk 35
-        versionCode 44
-        versionName '2.4.0-tv'
+        versionCode 45
+        versionName '2.4.1-tv'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         resValue 'string', 'app_name', '彬tv'
     }
@@ -20,6 +20,9 @@ android {
                 storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
                 keyAlias 'libretv-app'
                 keyPassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
             }
         }
     }
