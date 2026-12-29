@@ -1,14 +1,16 @@
 {
-  "versionCode": 46,
-  "versionName": "2.4.2-tv",
-  "tag": "v2.4.2",
-  "apkName": "BinTV-v2.4.2-tv-universal.apk",
-  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.2/BinTV-v2.4.2-tv-universal.apk",
-  "sha256": "7e917af775d01fab97f32fd25ebeec268461c53ef47bd3a9eefeb9dc34b86c6",
-  "sizeBytes": 4344291,
+  "versionCode": 47,
+  "versionName": "2.4.3-tv",
+  "tag": "v2.4.3",
+  "apkName": "BinTV-v2.4.3-tv-universal.apk",
+  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.3/BinTV-v2.4.3-tv-universal.apk",
+  "sha256": "d67af4b816daa3fd1f3b12a2ac2ae164f4228b03185797f0dd32bd87254d6ab9",
+  "sizeBytes": 4344971,
   "publishedAt": "2026-12-30",
   "notes": [
-    "离线缓存容量上限支持用户自由输入任意数字（单位 GB，支持小数，范围 0.1 ~ 512 GB，默认 2.5 GB），不再局限于固定档位，同时显示设备当前剩余可用空间",
-    "采用独立应用包名 com.winterren.bintv 与 v1 + v2 + v3 完整 APK 签名，避免与上游包名冲突触发手机安全检测误报"
+    "设置页开关状态配色优化：启用项（如自动连播、离线缓存开启）显示翠绿，禁用项显示柔和红，状态一目了然",
+    "缓存设置、容量上限输入、离线缓存管理页与详情页「缓存剧集」下载界面全面展示当前设备剩余可用存储空间，并在空间不足时提前高亮提醒",
+    "离线缓存容量上限支持自由输入任意数字（0.1 ~ 512 GB，支持小数，默认 2.5 GB）",
+    "独立包名 com.winterren.bintv + v1/v2/v3 完整签名，避免与上游包名冲突触发手机安全检测误报"
   ]
 }

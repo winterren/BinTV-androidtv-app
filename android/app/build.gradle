@@ -7,8 +7,8 @@ android {
         applicationId 'com.winterren.bintv'
         minSdk 21
         targetSdk 35
-        versionCode 46
-        versionName '2.4.2-tv'
+        versionCode 47
+        versionName '2.4.3-tv'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         resValue 'string', 'app_name', '彬tv'
     }

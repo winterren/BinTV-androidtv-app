@@ -1295,6 +1295,7 @@ public final class MainActivity extends Activity {
         VideoCache vc = VideoCache.get(this);
         long usedBytes = vc.totalUsedBytes();
 
+        long freeBytes = getFilesDir().getUsableSpace();
         final View[] firstRow = {null};
 
         // 1. 界面与浏览
@@ -1303,21 +1304,22 @@ public final class MainActivity extends Activity {
 
         View r1 = settingRow("tv", "界面模式（TV / 手机）",
                 "如手机魔改固件的电视盒子被识别为手机端，可在此强制切换为 TV 模式",
-                modeLabel, this::pickUiMode);
+                modeLabel, 0, this::pickUiMode);
         firstRow[0] = r1;
         body.addView(r1);
 
         body.addView(settingRow("discover", "首页片单来源",
                 "选择首页推荐片单来自豆瓣热门或仅从已启用片源拉取",
-                cmsOnly ? "仅已启用片源" : "豆瓣热门优先", this::recommendSettings));
+                cmsOnly ? "仅已启用片源" : "豆瓣热门优先", 0, this::recommendSettings));
 
         body.addView(settingRow("speed", "默认播放倍速",
                 "进入点播播放器时自动使用的初始播放倍速",
-                formatSpeedLabel(store.defaultPlaybackSpeed()), this::pickDefaultSpeed));
+                formatSpeedLabel(store.defaultPlaybackSpeed()), 0, this::pickDefaultSpeed));
 
+        boolean autoNext = store.autoNextEpisode();
         body.addView(settingRow("next", "播完自动连播下一集",
                 "剧集当前集播放结束时自动无缝切换下一集",
-                store.autoNextEpisode() ? "已开启" : "已关闭", () -> {
+                autoNext ? "已开启" : "已关闭", autoNext ? 1 : -1, () -> {
                     store.setAutoNextEpisode(!store.autoNextEpisode());
                     restoring = true;
                     try { settings(); } finally { restoring = false; }
@@ -1325,12 +1327,12 @@ public final class MainActivity extends Activity {
 
         // 2. 离线缓存（默认关闭，默认上限 2.5 GB）
         body.addView(Ui.gap(this, 10));
-        body.addView(Ui.sectionTag(this, "download", "离线缓存（默认关闭）"));
+        body.addView(Ui.sectionTag(this, "download", "离线缓存（设备剩余可用 " + VideoCache.formatBytes(freeBytes) + "）"));
         body.addView(Ui.gap(this, 8));
 
         body.addView(settingRow("download", "开启离线缓存模式",
                 "开启后可在详情页查看剧集大小并下载到本地，断网也能离线观看",
-                cacheOn ? "已开启" : "已关闭", () -> {
+                cacheOn ? "已开启" : "已关闭", cacheOn ? 1 : -1, () -> {
                     boolean next = !store.cacheModeEnabled();
                     store.setCacheModeEnabled(next);
                     syncCacheMenuVisibility();
@@ -1340,13 +1342,14 @@ public final class MainActivity extends Activity {
                 }));
 
         body.addView(settingRow("sources", "离线缓存容量上限",
-                "当前已用 " + VideoCache.formatBytes(usedBytes) + " / 上限 " + VideoCache.formatLimitMb(limitMb) + "（默认 2.5 GB，防止占满存储）",
-                VideoCache.formatLimitMb(limitMb), this::pickCacheLimit));
+                "缓存已用 " + VideoCache.formatBytes(usedBytes) + " / 上限 " + VideoCache.formatLimitMb(limitMb)
+                        + "  ·  设备剩余可用 " + VideoCache.formatBytes(freeBytes),
+                VideoCache.formatLimitMb(limitMb), 0, this::pickCacheLimit));
 
         if (cacheOn || !vc.listAll().isEmpty()) {
             body.addView(settingRow("download", "管理离线缓存",
-                    "查看下载进度、离线播放已缓存剧集或删除释放空间",
-                    vc.completedCount() + " 集 · " + VideoCache.formatBytes(usedBytes), () -> {
+                    "查看下载进度、离线播放已缓存剧集或删除释放空间（设备剩余 " + VideoCache.formatBytes(freeBytes) + "）",
+                    vc.completedCount() + " 集 · " + VideoCache.formatBytes(usedBytes), 0, () -> {
                         backStack.push("settings");
                         offlineCache();
                     }));
@@ -1359,7 +1362,7 @@ public final class MainActivity extends Activity {
 
         body.addView(settingRow("trash", "清理片单与封面临时缓存",
                 "仅清理临时推荐缓存与海报缓存，不影响已下载的离线缓存视频",
-                "清理", this::confirmClearCache));
+                "清理", 0, this::confirmClearCache));
 
         if (tv && firstRow[0] != null) {
             final View target = firstRow[0];
@@ -1368,7 +1371,11 @@ public final class MainActivity extends Activity {
         status.setText("设置保存在设备本地 · 离线缓存默认关闭，上限 2.5 GB");
     }
 
-    private LinearLayout settingRow(String iconKey, String title, String subtitle, String value, Runnable onClick) {
+    /**
+     * 设置行卡片。
+     * @param toggleTone 1 = 启用绿，-1 = 禁用红，0 = 常规数值胶囊
+     */
+    private LinearLayout settingRow(String iconKey, String title, String subtitle, String value, int toggleTone, Runnable onClick) {
         LinearLayout card = Ui.row(this);
         card.setBackground(Ui.focus());
         card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
@@ -1376,9 +1383,11 @@ public final class MainActivity extends Activity {
         card.setClickable(true);
         card.setOnClickListener(v -> onClick.run());
 
+        int iconRestColor = toggleTone < 0 ? Ui.BAD : Ui.ACCENT_LIGHT;
+        int iconRestBg = toggleTone < 0 ? 0xFF331E21 : Ui.CHIP;
         FrameLayout iconBox = new FrameLayout(this);
-        iconBox.setBackground(Ui.rounded(this, Ui.CHIP, 0, 0, 9));
-        NavIcon ic = new NavIcon(iconKey, Ui.dp(this, 18), Ui.ACCENT_LIGHT);
+        iconBox.setBackground(Ui.rounded(this, iconRestBg, 0, 0, 9));
+        NavIcon ic = new NavIcon(iconKey, Ui.dp(this, 18), iconRestColor);
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(ic);
         iv.setScaleType(ImageView.ScaleType.CENTER);
@@ -1399,16 +1408,18 @@ public final class MainActivity extends Activity {
         textCol.addView(tvSub);
         card.addView(textCol, tLp);
 
-        TextView val = Ui.label(this, value, 12, Ui.ACCENT_LIGHT);
+        int badgeTextColor = toggleTone > 0 ? Ui.ON_ACCENT : (toggleTone < 0 ? Ui.BAD : Ui.ACCENT_LIGHT);
+        int badgeBgColor = toggleTone > 0 ? Ui.ACCENT : (toggleTone < 0 ? 0xFF3A1E22 : Ui.ACCENT_SOFT);
+        TextView val = Ui.label(this, value, 12, badgeTextColor);
         val.setTypeface(null, android.graphics.Typeface.BOLD);
-        val.setBackground(Ui.rounded(this, Ui.ACCENT_SOFT, 0, 0, 999));
+        val.setBackground(Ui.rounded(this, badgeBgColor, 0, 0, 999));
         val.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
         val.setSingleLine(true);
         card.addView(val);
 
         card.setOnFocusChangeListener((v, focused) -> {
-            iconBox.setBackground(Ui.rounded(this, focused ? Ui.ACCENT : Ui.CHIP, 0, 0, 9));
-            ic.setColor(focused ? Ui.ON_ACCENT : Ui.ACCENT_LIGHT);
+            iconBox.setBackground(Ui.rounded(this, focused ? (toggleTone < 0 ? Ui.BAD : Ui.ACCENT) : iconRestBg, 0, 0, 9));
+            ic.setColor(focused ? Ui.ON_ACCENT : iconRestColor);
         });
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -1486,7 +1497,13 @@ public final class MainActivity extends Activity {
                 return false;
             }
             store.setCacheLimitMb(nextMb);
-            Ui.toast(this, "离线缓存上限已设为 " + VideoCache.formatLimitMb(nextMb));
+            long newLimitBytes = (long) nextMb * 1024L * 1024L;
+            if (newLimitBytes > usedBytes + freeBytes) {
+                Ui.toast(this, "已设为 " + VideoCache.formatLimitMb(nextMb)
+                        + "（注意：高于设备当前剩余可用 " + VideoCache.formatBytes(freeBytes) + "）");
+            } else {
+                Ui.toast(this, "离线缓存上限已设为 " + VideoCache.formatLimitMb(nextMb));
+            }
             if ("settings".equals(page)) {
                 restoring = true;
                 try { settings(); } finally { restoring = false; }
@@ -1532,6 +1549,10 @@ public final class MainActivity extends Activity {
         final TextView quotaTitle = Ui.label(this, "", 14, Ui.TEXT);
         quotaTitle.setTypeface(null, android.graphics.Typeface.BOLD);
         quotaCard.addView(quotaTitle);
+        quotaCard.addView(Ui.gap(this, 3));
+
+        final TextView deviceFreeText = Ui.label(this, "", 12, Ui.MUTED);
+        quotaCard.addView(deviceFreeText);
         quotaCard.addView(Ui.gap(this, 8));
 
         final ProgressBar quotaBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -1563,12 +1584,17 @@ public final class MainActivity extends Activity {
             long used = vc.totalUsedBytes();
             long limit = vc.limitBytes();
             long remain = Math.max(0, limit - used);
+            long freeBytes = vc.deviceUsableBytes();
             int doneCnt = vc.completedCount();
             int activeCnt = vc.activeCount();
-            quotaTitle.setText("已用 " + VideoCache.formatBytes(used)
+            quotaTitle.setText("缓存已用 " + VideoCache.formatBytes(used)
                     + " / 上限 " + VideoCache.formatLimitMb(store.cacheLimitMb())
-                    + "（剩余 " + VideoCache.formatBytes(remain) + "）  ·  已缓存 " + doneCnt + " 集"
+                    + "（额度剩余 " + VideoCache.formatBytes(remain) + "）  ·  已缓存 " + doneCnt + " 集"
                     + (activeCnt > 0 ? (" · 下载中 " + activeCnt) : ""));
+            deviceFreeText.setText("当前设备剩余可用存储：" + VideoCache.formatBytes(freeBytes)
+                    + (freeBytes < 1024L * 1024L * 1024L ? "（空间紧张，建议及时清理）" : ""));
+            deviceFreeText.setTextColor(freeBytes < 512L * 1024L * 1024L ? Ui.BAD
+                    : (freeBytes < 1024L * 1024L * 1024L ? Ui.WARN : Ui.MUTED));
             quotaBar.setProgress(limit > 0 ? (int) Math.min(1000, used * 1000L / limit) : 0);
 
             List<VideoCache.Entry> all = vc.listAll();

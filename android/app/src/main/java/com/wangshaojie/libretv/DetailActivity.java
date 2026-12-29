@@ -770,10 +770,14 @@ public final class DetailActivity extends Activity {
         final VideoCache vc = VideoCache.get(this);
         final LinearLayout box = Ui.column(this);
 
-        // 顶部容量进度提示
+        // 顶部容量进度提示 + 设备当前剩余存储
         final TextView quotaText = Ui.label(this, "", 13, Ui.ACCENT_LIGHT);
         quotaText.setTypeface(null, Typeface.BOLD);
         box.addView(quotaText);
+        box.addView(Ui.gap(this, 3));
+
+        final TextView deviceFreeView = Ui.label(this, "", 12, Ui.MUTED);
+        box.addView(deviceFreeView);
         box.addView(Ui.gap(this, 6));
 
         final ProgressBar quotaBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -799,9 +803,14 @@ public final class DetailActivity extends Activity {
             long used = vc.totalUsedBytes();
             long limit = vc.limitBytes();
             long remain = Math.max(0, limit - used);
-            quotaText.setText("已用 " + VideoCache.formatBytes(used) + " / 上限 "
+            long freeBytes = vc.deviceUsableBytes();
+            quotaText.setText("缓存已用 " + VideoCache.formatBytes(used) + " / 上限 "
                     + VideoCache.formatLimitMb(store.cacheLimitMb())
-                    + "（剩余 " + VideoCache.formatBytes(remain) + "）");
+                    + "（额度剩余 " + VideoCache.formatBytes(remain) + "）");
+            deviceFreeView.setText("设备剩余可用存储：" + VideoCache.formatBytes(freeBytes)
+                    + (freeBytes < 1024L * 1024L * 1024L ? "（剩余空间较少）" : ""));
+            deviceFreeView.setTextColor(freeBytes < 512L * 1024L * 1024L ? Ui.BAD
+                    : (freeBytes < 1024L * 1024L * 1024L ? Ui.WARN : Ui.MUTED));
             quotaBar.setProgress(limit > 0 ? (int) Math.min(1000, used * 1000L / limit) : 0);
 
             for (int i = 0; i < showLimit; i++) {

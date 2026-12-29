@@ -340,6 +340,10 @@ final class VideoCache {
         return new Store(appContext).cacheLimitBytes();
     }
 
+    long deviceUsableBytes() {
+        return rootDir.getUsableSpace();
+    }
+
     SizeEstimate cachedProbe(String url) {
         return url == null ? null : probeCache.get(url);
     }
@@ -424,8 +428,11 @@ final class VideoCache {
         if (used >= limit) {
             return "已达到缓存容量上限（" + formatBytes(limit) + "），请先清理部分缓存或调高上限。";
         }
-        if (rootDir.getUsableSpace() < MIN_FREE_HEADROOM_BYTES + Math.max(0, estimatedBytes)) {
-            return "设备剩余存储空间不足，无法继续缓存。";
+        long usable = rootDir.getUsableSpace();
+        if (usable < MIN_FREE_HEADROOM_BYTES + Math.max(0, estimatedBytes)) {
+            return "设备剩余存储空间不足（当前设备仅剩 " + formatBytes(usable)
+                    + (estimatedBytes > 0 ? ("，本集约需 " + formatBytes(estimatedBytes)) : "")
+                    + "，需至少预留 200 MB 系统空间）。";
         }
 
         Entry e = new Entry();
