@@ -77,7 +77,7 @@ public final class PlayerActivity extends Activity {
     // 手机端手势：单指横向拖动调进度，拖动时显示目标时间气泡
     private float touchDownX,touchDownY;private long touchDownAt;private boolean scrubbing;private long scrubBase;
 
-    @Override public void onCreate(Bundle b){super.onCreate(b);store=new Store(this);if(Ui.tv(this))setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    @Override public void onCreate(Bundle b){super.onCreate(b);store=new Store(this);playbackSpeed=store.defaultPlaybackSpeed();if(Ui.tv(this))setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         try{String file=getIntent().getStringExtra("playlistFile");JSONArray a=new JSONArray(file==null?getIntent().getStringExtra("items"):Playback.read(this,file));for(int n=0;n<a.length();n++)items.add(Catalog.Item.from(a.getJSONObject(n)));index=Math.max(0,Math.min(items.size()-1,getIntent().getIntExtra("index",0)));if(items.isEmpty())throw new Exception();}catch(Exception e){finish();return;}
         resume=store.position(items.get(index).url);build();setContentView(root);immersive();
         // 缓冲提示靠轮询播放状态（这台设备上的 media3 不派发加载态回调）
@@ -296,7 +296,7 @@ public final class PlayerActivity extends Activity {
         View spacer=new View(this);bar.addView(spacer,new LinearLayout.LayoutParams(0,1,1));
 
         listButton=darkPill("list","选集",this::pickEpisode);bar.addView(listButton);
-        speedButton=darkPill("speed","1.0×",this::pickSpeed);bar.addView(speedButton);
+        speedButton=darkPill("speed",formatSpeed(playbackSpeed),this::pickSpeed);bar.addView(speedButton);
         bar.addView(darkPill("aspect","画面",this::pickRatio));
         favButton=darkPill("star","收藏",this::toggleFavorite);bar.addView(favButton);
         addErrorActions(bar);
@@ -423,7 +423,7 @@ public final class PlayerActivity extends Activity {
             // 靠回调等着就永远等不到 —— 详见 BufferHint 的说明。
             if(state==Player.STATE_READY){connecting=false;locked=false;recoverCount=0;hideErrorActions();endBuffering();if(Ui.tv(PlayerActivity.this))setStatus("");// connecting 期间 scheduleHidePanel 会直接返回（那段时间必须留着控制区），
             // 所以连上之后要补排一次，否则控制区会一直挂在屏幕上不自动隐藏。
-            scheduleHidePanel();}if(state==Player.STATE_ENDED&&index+1<items.size())change(1);}
+            scheduleHidePanel();}if(state==Player.STATE_ENDED&&store.autoNextEpisode()&&index+1<items.size())change(1);}
             @Override public void onIsPlayingChanged(boolean playing){syncPlayIcon(playing);}
             @Override public void onPlayerError(PlaybackException e){handleError(e);}});
         video.setPlayer(player);return player;
@@ -445,10 +445,12 @@ public final class PlayerActivity extends Activity {
         hideErrorActions();
         Catalog.Item item=items.get(index);
         title.setText(item.title);
+        java.io.File cachedFile=item.live?null:VideoCache.localFileForUrl(this,item.url);
+        boolean offlineLocal=cachedFile!=null;
         if(titleMeta!=null){
             String meta=item.live
                     ? ("● 直播" + (item.group.isEmpty()?"":" · "+item.group) + " · "+(index+1)+"/"+items.size())
-                    : ((item.sourceName.isEmpty()?"点播":item.sourceName) + " · 第 "+(index+1)+"/"+items.size()+" 集");
+                    : ((offlineLocal?"● 离线缓存":(item.sourceName.isEmpty()?"点播":item.sourceName)) + " · 第 "+(index+1)+"/"+items.size()+" 集");
             titleMeta.setText(meta);
         }
         if(wallClock!=null)wallClock.setText(nowTime());
@@ -466,12 +468,20 @@ public final class PlayerActivity extends Activity {
         }
         if(prevButton!=null)prevButton.setContentDescription(item.live?"上一台":"上一集");
         if(nextButton!=null)nextButton.setContentDescription(item.live?"下一台":"下一集");
-        setStatus("正在连接…");
+        setStatus(offlineLocal?"正在加载离线缓存…":"正在连接…");
         Map<String,String> headers=new LinkedHashMap<>(item.headers);String ua=headers.remove("User-Agent");
         DefaultHttpDataSource.Factory http=new DefaultHttpDataSource.Factory().setUserAgent(ua==null?"LibreTV-App/1.0 Android":ua).setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(12000).setReadTimeoutMs(20000).setDefaultRequestProperties(headers);
-        MediaItem.Builder media=new MediaItem.Builder().setUri(item.url);String path=item.url.toLowerCase(Locale.ROOT).split("\\?")[0];if(path.endsWith(".m3u8"))media.setMimeType(MimeTypes.APPLICATION_M3U8);
+        MediaItem.Builder media=new MediaItem.Builder();
+        if(offlineLocal){
+            media.setUri(android.net.Uri.fromFile(cachedFile));
+            if(cachedFile.getName().toLowerCase(Locale.ROOT).endsWith(".m3u8"))media.setMimeType(MimeTypes.APPLICATION_M3U8);
+        }else{
+            media.setUri(item.url);
+            String path=item.url.toLowerCase(Locale.ROOT).split("\\?")[0];
+            if(path.endsWith(".m3u8"))media.setMimeType(MimeTypes.APPLICATION_M3U8);
+        }
         MediaSource source=new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this,http)).createMediaSource(media.build());
-        ExoPlayer p=ensurePlayer();p.setMediaSource(source);p.prepare();if(!item.live&&resume>0)p.seekTo(resume);p.setPlayWhenReady(autoplay);
+        ExoPlayer p=ensurePlayer();p.setMediaSource(source);p.prepare();if(Math.abs(playbackSpeed-1f)>0.01f)p.setPlaybackSpeed(playbackSpeed);if(!item.live&&resume>0)p.seekTo(resume);p.setPlayWhenReady(autoplay);
         video.setKeepScreenOn(true);store.remember(item,resume);
         // 焦点交给根容器：面板收起时按键要有落点。
         // 电视端例外 —— 电视上控制区常驻，焦点应该在进度条上（见 focusTvSeek），
@@ -966,6 +976,7 @@ public final class PlayerActivity extends Activity {
     // 选集 / 倍速 / 画面比例都用自绘弹框：系统 AlertDialog 是 Material 蓝白样式，
     // 和播放页的深色沉浸完全是两套东西，焦点反馈也不统一。
     private void pickEpisode(){String[] labels=new String[items.size()];for(int n=0;n<labels.length;n++)labels[n]=items.get(n).title;UiDialog.list(this,"选集",labels,index,n->{save();index=n;resume=store.position(items.get(index).url);prepare();});}
+    private static String formatSpeed(float s){if(Math.abs(s-0.75f)<0.01f)return "0.75×";if(Math.abs(s-1.25f)<0.01f)return "1.25×";if(Math.abs(s-1.5f)<0.01f)return "1.5×";if(Math.abs(s-2f)<0.01f)return "2.0×";return "1.0×";}
     // 当前倍速自己记一份：media3 这个版本的 ExoPlayer 没有 getPlaybackSpeed()，读不到当前值
     private void pickSpeed(){final float[] speeds={.75f,1f,1.25f,1.5f,2f};String[] labels={"0.75×","1.0×","1.25×","1.5×","2.0×"};int checked=1;for(int n=0;n<speeds.length;n++)if(Math.abs(playbackSpeed-speeds[n])<0.01f)checked=n;UiDialog.list(this,"播放速度",labels,checked,n->{playbackSpeed=speeds[n];if(player!=null)player.setPlaybackSpeed(playbackSpeed);if(speedButton!=null)speedButton.setText(labels[n]);});}
     private void pickRatio(){String[] labels={"适应屏幕","填满屏幕","裁切放大"};UiDialog.list(this,"画面显示",labels,-1,n->video.setResizeMode(new int[]{androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL,androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM}[n]));}

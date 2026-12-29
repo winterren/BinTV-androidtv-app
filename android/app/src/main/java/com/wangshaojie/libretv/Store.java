@@ -36,6 +36,18 @@ public final class Store {
     public JSONObject object(String name){try{return new JSONObject(prefs.getString(name,"{}"));}catch(Exception e){return new JSONObject();}}
     public void putObject(String name,JSONObject data){prefs.edit().putString(name,data.toString()).apply();}
     public void remove(String name){prefs.edit().remove(name).apply();}
+
+    // ---- 基础设置与离线缓存偏好（默认关闭缓存模式，默认上限 2.5 GB） ----
+    public static final int DEFAULT_CACHE_LIMIT_MB = 2560; // 2.5 GB
+    public boolean cacheModeEnabled(){return prefs.getBoolean("cache-mode-enabled",false);}
+    public void setCacheModeEnabled(boolean enabled){prefs.edit().putBoolean("cache-mode-enabled",enabled).apply();}
+    public int cacheLimitMb(){int v=prefs.getInt("cache-limit-mb",DEFAULT_CACHE_LIMIT_MB);return Math.max(512,Math.min(v,16384));}
+    public void setCacheLimitMb(int mb){prefs.edit().putInt("cache-limit-mb",Math.max(512,Math.min(mb,16384))).apply();}
+    public long cacheLimitBytes(){return (long)cacheLimitMb()*1024L*1024L;}
+    public float defaultPlaybackSpeed(){float s=prefs.getFloat("default-playback-speed",1f);return (s>=0.5f&&s<=3f)?s:1f;}
+    public void setDefaultPlaybackSpeed(float speed){prefs.edit().putFloat("default-playback-speed",(speed>=0.5f&&speed<=3f)?speed:1f).apply();}
+    public boolean autoNextEpisode(){return prefs.getBoolean("auto-next-episode",true);}
+    public void setAutoNextEpisode(boolean enabled){prefs.edit().putBoolean("auto-next-episode",enabled).apply();}
     /** 清理片单推荐与直播频道缓存（保留源配置、收藏、观看记录、进度和偏好）。 */
     public int clearCaches(){
         Map<String,?> all=prefs.getAll();

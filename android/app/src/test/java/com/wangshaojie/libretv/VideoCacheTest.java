@@ -1,0 +1,71 @@
+package com.wangshaojie.libretv;
+
+import org.junit.Test;
+import java.util.*;
+import static org.junit.Assert.*;
+
+public class VideoCacheTest {
+    @Test
+    public void pickBestVariantSelectsHighestBandwidth() {
+        String master = "#EXTM3U\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360\n"
+                + "low/index.m3u8\n"
+                + "#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=1920x1080\n"
+                + "1080p/index.m3u8\n";
+        VideoCache.VariantPick pick = VideoCache.pickBestVariant(master, "https://cdn.example.com/v/master.m3u8");
+        assertNotNull(pick);
+        assertEquals("https://cdn.example.com/v/1080p/index.m3u8", pick.url);
+        assertEquals(2400000L, pick.bandwidthBps);
+    }
+
+    @Test
+    public void parseAndRewriteLocalHlsPlaylist() {
+        String media = "#EXTM3U\n"
+                + "#EXT-X-VERSION:3\n"
+                + "#EXT-X-TARGETDURATION:10\n"
+                + "#EXT-X-KEY:METHOD=AES-128,URI=\"enc.key\"\n"
+                + "#EXTINF:9.5,\n"
+                + "chunk0.ts\n"
+                + "#EXTINF:10.0,\n"
+                + "chunk1.ts\n"
+                + "#EXT-X-ENDLIST\n";
+        VideoCache.HlsMedia parsed = VideoCache.parseMediaPlaylist(media, "https://cdn.example.com/live/play.m3u8");
+        assertEquals(2, parsed.segments.size());
+        assertEquals("https://cdn.example.com/live/chunk0.ts", parsed.segments.get(0));
+        assertEquals(19.5, parsed.durationSec, 0.01);
+        assertTrue(parsed.keyUrls.contains("https://cdn.example.com/live/enc.key"));
+
+        Map<String, String> keys = Collections.singletonMap("https://cdn.example.com/live/enc.key", "key_0.bin");
+        String local = VideoCache.rewriteLocalPlaylist(parsed, keys, Collections.emptyMap());
+        assertTrue(local.contains("URI=\"key_0.bin\""));
+        assertTrue(local.contains("seg_00000.ts"));
+        assertTrue(local.contains("seg_00001.ts"));
+        assertFalse(local.contains("chunk0.ts"));
+    }
+
+    @Test
+    public void estimateHlsBytesPrefersSamplesAndFallsBackToBandwidth() {
+        long bySamples = VideoCache.estimateHlsBytes(100, Arrays.asList(1_000_000L, 1_200_000L, 1_400_000L), 0, 600);
+        assertEquals(120_000_000L, bySamples);
+
+        long byBw = VideoCache.estimateHlsBytes(100, Collections.emptyList(), 2_000_000L, 800);
+        assertEquals(200_000_000L, byBw);
+    }
+
+    @Test
+    public void quotaEnforcementRespectsDefaultTwoPointFiveGb() {
+        long limit = (long) Store.DEFAULT_CACHE_LIMIT_MB * 1024L * 1024L;
+        assertEquals(2_684_354_560L, limit);
+        assertEquals("2.5 GB", VideoCache.formatLimitMb(Store.DEFAULT_CACHE_LIMIT_MB));
+        assertTrue(VideoCache.withinQuota(1_000_000_000L, 1_500_000_000L, limit));
+        assertFalse(VideoCache.withinQuota(2_000_000_000L, 700_000_000L, limit));
+    }
+
+    @Test
+    public void formatBytesFormatsReadableUnits() {
+        assertEquals("0 B", VideoCache.formatBytes(0));
+        assertEquals("512 KB", VideoCache.formatBytes(512 * 1024L));
+        assertEquals("348.5 MB", VideoCache.formatBytes((long) (348.5 * 1024 * 1024)));
+        assertEquals("2.50 GB", VideoCache.formatBytes(2560L * 1024L * 1024L));
+    }
+}

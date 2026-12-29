@@ -122,6 +122,7 @@ final class UiDialog {
             }
             TextView label = Ui.label(a, items[n], 15, Ui.TEXT);
             label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.setMargins(0, 0, 0, Ui.dp(a, 8));
@@ -130,8 +131,20 @@ final class UiDialog {
         }
         if (items.length > 6) {
             ScrollView scroll = new ScrollView(a);
+            scroll.setVerticalScrollBarEnabled(false);
             scroll.addView(column);
-            body.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+            int screenH = a.getResources().getDisplayMetrics().heightPixels;
+            int maxH = Math.min(Ui.dp(a, Ui.tv(a) ? 340 : 380), Math.max(Ui.dp(a, 220), screenH * 52 / 100));
+            body.addView(scroll, new LinearLayout.LayoutParams(-1, maxH));
+            if (checked > 2) {
+                final int targetRow = checked;
+                scroll.post(() -> {
+                    if (targetRow < column.getChildCount()) {
+                        View child = column.getChildAt(targetRow);
+                        if (child != null) scroll.scrollTo(0, Math.max(0, child.getTop() - Ui.dp(a, 40)));
+                    }
+                });
+            }
         } else {
             body.addView(column, new LinearLayout.LayoutParams(-1, -2));
         }

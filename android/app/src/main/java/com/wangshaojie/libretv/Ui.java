@@ -657,8 +657,8 @@ final class Ui {
     /** 可切换胶囊：纯色 BT 风格，无白框 */
     static Button chipOutline(Context c,String name,boolean active,Runnable action){
         Button b=button(c,name,action);
-        b.setTextSize(13);b.setSingleLine(true);b.setSelected(active);
-        b.setMinHeight(dp(c,38));b.setPadding(dp(c,14),0,dp(c,14),0);
+        b.setTextSize(13);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setMaxWidth(dp(c,220));b.setSelected(active);
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(dp(c,38));b.setPadding(dp(c,14),0,dp(c,14),0);
         StateListDrawable s=new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_selected,android.R.attr.state_focused},rounded(c,ACCENT_LIGHT,0,0,999));
         s.addState(new int[]{android.R.attr.state_selected},rounded(c,ACCENT_SOFT,0,0,999));
@@ -675,10 +675,14 @@ final class Ui {
         return b;
     }
 
-    /** 剧集方块按钮：纯色切换，无白框 */
+    /** 剧集方块按钮：纯色切换，无白框（清除系统默认 minWidth，避免窄屏/长标题撑破列宽） */
     static Button chipSolid(Context c,String name,boolean active,Runnable action){
         Button b=button(c,name,action);
-        b.setTextSize(13);b.setSingleLine(true);b.setSelected(active);
+        b.setTextSize(13);b.setSingleLine(true);b.setMaxLines(1);b.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        b.setHorizontallyScrolling(false);
+        b.setMinWidth(0);b.setMinimumWidth(0);
+        b.setPadding(dp(c,8),0,dp(c,8),0);
+        b.setSelected(active);
         StateListDrawable s=new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_selected,android.R.attr.state_focused},rounded(c,ACCENT_LIGHT,0,0,8));
         s.addState(new int[]{android.R.attr.state_selected},rounded(c,ACCENT_SOFT,0,0,8));

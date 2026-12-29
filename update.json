@@ -1,16 +1,16 @@
 {
-  "versionCode": 43,
-  "versionName": "2.3.2-tv",
-  "tag": "v2.3.2",
-  "apkName": "BinTV-v2.3.2-tv-universal.apk",
-  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.3.2/BinTV-v2.3.2-tv-universal.apk",
-  "sha256": "19b624169d2df95e21998f16ead9e8889c9050024f09bb8364ad4707e9f85798",
-  "sizeBytes": 4307453,
-  "publishedAt": "2026-12-24",
+  "versionCode": 44,
+  "versionName": "2.4.0-tv",
+  "tag": "v2.4.0",
+  "apkName": "BinTV-v2.4.0-tv-universal.apk",
+  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.0/BinTV-v2.4.0-tv-universal.apk",
+  "sha256": "cc05cc70882ede66240745e56ce322e6824f623bcc54f04ec325915a0cc1f994",
+  "sizeBytes": 4339750,
+  "publishedAt": "2026-12-30",
   "notes": [
-    "全比例统一极简草帽图标与封面素材，修复部分 Android TV 桌面大矩形横幅未生效问题",
-    "将 TV 16:9 横幅改为标准多分辨率直出 PNG（mdpi～xxxhdpi），并在 application 与 MainActivity 同时声明 banner 与 logo",
-    "补齐 mipmap 全密度方形/圆形图标、Android 8+ 自适应矢量图标、Android 13+ 单色图标与 Android 12+ 启动屏图标",
-    "同步替换仓库内剩余 Web/PWA/桌面端图标与 4:3 播放器默认封面为统一草帽风格"
+    "手机端全新折叠汉堡抽屉菜单（完整展示首页/电影/剧集/直播/搜索/离线缓存/我的/设置），彻底解决底栏显示不全，TV 端界面保持零改动",
+    "全面修复选集页面长标题撑爆布局与右侧按钮被挤出屏幕问题，选集网格按标题长度自适应列数，播放器选集弹窗加滚动限高",
+    "「我的」新增独立「设置」入口，集中管理界面模式（TV/手机强制切换）、首页片单来源、默认播放倍速、播完自动连播与离线缓存",
+    "新增可选「离线缓存模式」（默认关闭，默认容量上限 2.5 GB）：详情页支持测算每集容量并离线下载（支持 HLS 与直链 MP4），提供离线缓存管理栏目，断网无网也能流畅播放"
   ]
 }

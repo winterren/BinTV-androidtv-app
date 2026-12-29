@@ -33,7 +33,7 @@ public final class DetailActivity extends Activity {
     private LinearLayout body, episodeBox, episodesGrid, sourceRow, titleMetaRow, actionsRow;
     private TextView state, titleView, sourceLine, synopsisView, clockView;
     private ImageView posterView;
-    private Button playBtn, favoriteBtn, summaryBtn;
+    private Button playBtn, favoriteBtn, summaryBtn, cacheBtn;
     private ScrollView scroll;
     private int savedScroll;
     private final List<Catalog.Item> choices = new ArrayList<>();
@@ -44,6 +44,14 @@ public final class DetailActivity extends Activity {
     private int generation = 0;
     private String fullSummary = "";
     private int lastEpisodeLimit = 80;
+    private Runnable activeCacheDialogRefresh;
+    private final VideoCache.Listener cacheListener = () -> {
+        if (isFinishing() || isDestroyed()) return;
+        if (activeCacheDialogRefresh != null) activeCacheDialogRefresh.run();
+        if (store != null && store.cacheModeEnabled() && episodesGrid != null && !selected.isEmpty()) {
+            updateEpisodeCacheLabels();
+        }
+    };
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
@@ -110,12 +118,15 @@ public final class DetailActivity extends Activity {
         LinearLayout epSection = Ui.column(this);
         state = Ui.label(this, "正在加载线路与剧集…", 13, Ui.MUTED);
         state.setTypeface(null, Typeface.BOLD);
+        state.setMaxLines(2);
+        state.setEllipsize(TextUtils.TruncateAt.END);
         epSection.addView(state);
         epSection.addView(Ui.gap(this, 6));
         episodeBox = Ui.column(this);
         epSection.addView(episodeBox);
         body.addView(epSection);
 
+        VideoCache.get(this).addListener(cacheListener);
         load();
     }
 
@@ -171,8 +182,8 @@ public final class DetailActivity extends Activity {
             bp.setMargins(0, Ui.dp(this, 6), Ui.dp(this, 6), 0);
             art.addView(badge, bp);
         }
-        int pw = tv ? 116 : 96;
-        int ph = tv ? 164 : 138;
+        int pw = tv ? 116 : 88;
+        int ph = tv ? 164 : 126;
         hero.addView(art, new LinearLayout.LayoutParams(Ui.dp(this, pw), Ui.dp(this, ph)));
 
         // 右侧信息区
@@ -180,16 +191,24 @@ public final class DetailActivity extends Activity {
         LinearLayout.LayoutParams rightLp = new LinearLayout.LayoutParams(0, -2, 1);
         rightLp.setMargins(Ui.dp(this, tv ? 20 : 12), 0, 0, 0);
 
-        // 第 1 行：片名 + 紧凑元数据胶囊（可随 CMS 详情回填刷新）
-        LinearLayout titleRow = Ui.row(this);
-        titleView = Ui.label(this, film.title, tv ? 22 : 19, Ui.TEXT);
+        // 第 1 行：片名 + 紧凑元数据胶囊（限制片名宽度，避免超长片名把评分/年份挤出屏幕）
+        titleView = Ui.label(this, film.title, tv ? 22 : 18, Ui.TEXT);
         titleView.setTypeface(null, Typeface.BOLD);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleRow.addView(titleView, new LinearLayout.LayoutParams(-2, -2));
         titleMetaRow = Ui.row(this);
-        titleRow.addView(titleMetaRow);
-        right.addView(titleRow);
+        if (tv) {
+            LinearLayout titleRow = Ui.row(this);
+            titleView.setMaxWidth(Ui.dp(this, 460));
+            titleRow.addView(titleView, new LinearLayout.LayoutParams(-2, -2));
+            titleRow.addView(titleMetaRow);
+            right.addView(titleRow);
+        } else {
+            right.addView(titleView, new LinearLayout.LayoutParams(-1, -2));
+            right.addView(Ui.gap(this, 4));
+            HorizontalScrollView metaScroll = Ui.hScroll(this, titleMetaRow);
+            right.addView(metaScroll, new LinearLayout.LayoutParams(-1, -2));
+        }
         right.addView(Ui.gap(this, 5));
 
         // 第 2 行：当前源与更新状态
@@ -207,17 +226,24 @@ public final class DetailActivity extends Activity {
         right.addView(synopsisView, new LinearLayout.LayoutParams(-1, -2));
         right.addView(Ui.gap(this, 12));
 
-        // 第 4 行：主操作按钮条（单焦点高亮）
+        // 第 4 行：主操作按钮条（横向可滚动 + 限制主按钮宽度，绝不因超长集名把右侧按钮挤出屏幕）
         actionsRow = Ui.row(this);
         playBtn = Ui.actionPrimary(this, "play", "立即播放", () -> {
             if (selected.isEmpty()) Ui.toast(this, "剧集正在加载，请稍候");
             else play(resumeIndex);
         });
+        playBtn.setSingleLine(true);
+        playBtn.setEllipsize(TextUtils.TruncateAt.END);
+        playBtn.setMaxWidth(Ui.dp(this, tv ? 290 : 196));
         actionsRow.addView(playBtn);
 
         favoriteBtn = Ui.outlineIcon(this, "star", isFavorited() ? "已收藏" : "加入收藏", () -> {});
         favoriteBtn.setOnClickListener(v -> toggleFavorite());
         actionsRow.addView(favoriteBtn);
+
+        cacheBtn = Ui.outlineIcon(this, "download", "缓存剧集", this::openCacheSheet);
+        cacheBtn.setVisibility(store.cacheModeEnabled() ? View.VISIBLE : View.GONE);
+        actionsRow.addView(cacheBtn);
 
         summaryBtn = Ui.outline(this, "完整简介", () -> showFullSummary(item.title, fullSummary));
         actionsRow.addView(summaryBtn);
@@ -225,7 +251,7 @@ public final class DetailActivity extends Activity {
         if (choices.size() <= 1) {
             actionsRow.addView(Ui.outline(this, "换源搜索", this::searchOtherSources));
         }
-        right.addView(actionsRow);
+        right.addView(Ui.hScroll(this, actionsRow), new LinearLayout.LayoutParams(-1, -2));
 
         hero.addView(right, rightLp);
         body.addView(hero, new LinearLayout.LayoutParams(-1, -2));
@@ -246,7 +272,7 @@ public final class DetailActivity extends Activity {
                 rPill.setBackground(Ui.rounded(this, 0x26F5C451, 0, 0, 6));
                 rPill.setPadding(Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2));
                 LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-2, -2);
-                rp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+                rp.setMargins(Ui.tv(this) ? Ui.dp(this, 10) : 0, 0, 0, 0);
                 titleMetaRow.addView(rPill, rp);
             }
             if (!film.year.isEmpty()) titleMetaRow.addView(metaPill(film.year));
@@ -460,6 +486,14 @@ public final class DetailActivity extends Activity {
                     if (fullSummary.isEmpty() && synopsisView != null) synopsisView.setText("暂未获取到剧情简介。");
                     state.setText("暂未获取到可播放线路：" + e.getMessage());
                     LinearLayout retryRow = Ui.row(this);
+                    List<VideoCache.Entry> offlineList = VideoCache.get(this).listCompletedForSeries(item.title);
+                    if (!offlineList.isEmpty()) {
+                        retryRow.addView(Ui.actionPrimary(this, "play", "离线播放已缓存 (" + offlineList.size() + "集)", () -> {
+                            List<Catalog.Item> offlineItems = new ArrayList<>();
+                            for (VideoCache.Entry ce : offlineList) offlineItems.add(ce.toCatalogItem());
+                            Playback.open(this, offlineItems, 0);
+                        }));
+                    }
                     retryRow.addView(Ui.outline(this, "重新加载", this::load));
                     if (!hintEpisodeUrl.isEmpty()) {
                         retryRow.addView(Ui.outline(this, "直接播放上次记录", () -> {
@@ -470,7 +504,7 @@ public final class DetailActivity extends Activity {
                         }));
                     }
                     retryRow.addView(Ui.outline(this, "换源搜索", this::searchOtherSources));
-                    episodeBox.addView(retryRow);
+                    episodeBox.addView(Ui.hScroll(this, retryRow), new LinearLayout.LayoutParams(-1, -2));
                 });
             }
         });
@@ -536,8 +570,10 @@ public final class DetailActivity extends Activity {
         if (resumeAt < 0) resumeAt = 0;
         resumeIndex = resumeAt;
 
+        boolean tv = Ui.tv(this);
         String epLabel = Catalog.episodeTitle(selected.get(resumeAt));
         if (epLabel.isEmpty()) epLabel = "第 " + (resumeAt + 1) + " 集";
+        String shortEpLabel = shortEpisodeLabel(epLabel, tv ? 16 : 10);
         String posLabel = formatPos(savedPos);
 
         if (playBtn != null) {
@@ -546,8 +582,8 @@ public final class DetailActivity extends Activity {
                     playBtn.setText(posLabel.isEmpty() ? "继续观看" : ("继续观看 · " + posLabel));
                 } else {
                     playBtn.setText(posLabel.isEmpty()
-                            ? ("继续观看 · " + epLabel)
-                            : ("继续观看 · " + epLabel + " (" + posLabel + ")"));
+                            ? ("继续观看 · " + shortEpLabel)
+                            : ("继续观看 · " + shortEpLabel + " (" + posLabel + ")"));
                 }
             } else {
                 playBtn.setText("立即播放");
@@ -556,15 +592,16 @@ public final class DetailActivity extends Activity {
 
         StringBuilder st = new StringBuilder("选集 · 共 ").append(selected.size()).append(" 集");
         if (hasHistory) {
-            st.append("（上次看到 ").append(epLabel);
+            st.append("（上次看到 ").append(shortEpLabel);
             if (!posLabel.isEmpty()) st.append(" ").append(posLabel);
             st.append("）");
         }
         state.setText(st.toString());
         state.setTextColor(Ui.TEXT);
 
-        boolean tv = Ui.tv(this);
-        int columns = tv ? 8 : 4;
+        boolean cacheOn = store.cacheModeEnabled();
+        VideoCache vc = cacheOn ? VideoCache.get(this) : null;
+        int columns = episodeColumns(selected, tv);
         LinearLayout row = null;
         int shown = Math.min(limit, selected.size());
         for (int n = 0; n < shown; n++) {
@@ -574,11 +611,10 @@ public final class DetailActivity extends Activity {
                 episodes.addView(row);
             }
             final int index = n;
-            String name = Catalog.episodeTitle(selected.get(n));
-            if (name.isEmpty()) name = selected.get(n).title;
-            Button b = Ui.chipSolid(this, name, n == resumeAt, () -> play(index));
-            b.setSingleLine(true);
-            b.setEllipsize(TextUtils.TruncateAt.END);
+            Catalog.Item ep = selected.get(n);
+            String label = episodeButtonLabel(ep, vc);
+            Button b = Ui.chipSolid(this, label, n == resumeAt, () -> play(index));
+            b.setTag(ep.url);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Ui.dp(this, tv ? 42 : 44), 1);
             lp.setMargins(Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3), Ui.dp(this, 3));
             row.addView(b, lp);
@@ -621,11 +657,270 @@ public final class DetailActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (favoriteBtn != null && item != null) favoriteBtn.setText(isFavorited() ? "已收藏" : "加入收藏");
+        if (cacheBtn != null) cacheBtn.setVisibility(store.cacheModeEnabled() ? View.VISIBLE : View.GONE);
         // 从播放页按返回键回到详情页时，实时刷新刚看过的集数与续播进度
         if (episodesGrid != null && !selected.isEmpty()) {
             renderEpisodes(episodesGrid, lastEpisodeLimit);
         }
         restoreScroll();
+    }
+
+    // ================= 选集自适应列数与防撑爆工具（纯函数，含单测） =================
+
+    static int visualWidthUnits(String text) {
+        if (text == null || text.isEmpty()) return 0;
+        int units = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            units += (ch > 0x7F) ? 2 : 1;
+        }
+        return units;
+    }
+
+    static String shortEpisodeLabel(String text, int maxUnits) {
+        if (text == null) return "";
+        String t = text.trim();
+        if (visualWidthUnits(t) <= maxUnits) return t;
+        StringBuilder sb = new StringBuilder();
+        int u = 0;
+        for (int i = 0; i < t.length(); i++) {
+            char ch = t.charAt(i);
+            int w = ch > 0x7F ? 2 : 1;
+            if (u + w > Math.max(2, maxUnits - 1)) break;
+            sb.append(ch);
+            u += w;
+        }
+        return sb.append('…').toString();
+    }
+
+    /**
+     * 按剧集名称长度自动适配每行列数（取 85% 分位数）：
+     *   - 短编号（如 第01集 / HD）：TV 8 列、手机 4 列；
+     *   - 中等长度（如 20241201期）：TV 5 列、手机 3 列；
+     *   - 较长中文副标题：TV 3 列、手机 2 列；
+     *   - 超长描述标题：TV 2 列、手机 1 列。
+     * 即使某单集极端超长，也绝不会把整行或右侧按钮撑出屏幕边界。
+     */
+    static int episodeColumns(List<Catalog.Item> episodes, boolean tv) {
+        if (episodes == null || episodes.isEmpty()) return tv ? 8 : 4;
+        int n = Math.min(episodes.size(), 80);
+        int[] widths = new int[n];
+        for (int i = 0; i < n; i++) {
+            String name = Catalog.episodeTitle(episodes.get(i));
+            if (name.isEmpty()) name = episodes.get(i).title;
+            widths[i] = visualWidthUnits(name);
+        }
+        Arrays.sort(widths);
+        int p85 = widths[Math.min(n - 1, (int) Math.floor((n - 1) * 0.85))];
+        if (tv) {
+            if (p85 <= 10) return 8;
+            if (p85 <= 18) return 5;
+            if (p85 <= 30) return 3;
+            return 2;
+        } else {
+            if (p85 <= 10) return 4;
+            if (p85 <= 16) return 3;
+            if (p85 <= 28) return 2;
+            return 1;
+        }
+    }
+
+    private static String episodeButtonLabel(Catalog.Item ep, VideoCache vc) {
+        String name = Catalog.episodeTitle(ep);
+        if (name.isEmpty()) name = ep.title;
+        if (vc == null) return name;
+        VideoCache.Entry ce = vc.entryForUrl(ep.url);
+        if (ce == null) return name;
+        if (ce.state == VideoCache.STATE_DONE) return "✓ " + name;
+        if (ce.state == VideoCache.STATE_DOWNLOADING) return "↓" + ce.progressPercent() + "% " + name;
+        if (ce.state == VideoCache.STATE_QUEUED) return "… " + name;
+        return name;
+    }
+
+    private void updateEpisodeCacheLabels() {
+        if (episodesGrid == null || selected.isEmpty()) return;
+        VideoCache vc = VideoCache.get(this);
+        Map<String, Catalog.Item> byUrl = new HashMap<>();
+        for (Catalog.Item ep : selected) byUrl.put(ep.url, ep);
+        for (int r = 0; r < episodesGrid.getChildCount(); r++) {
+            View row = episodesGrid.getChildAt(r);
+            if (!(row instanceof LinearLayout)) continue;
+            LinearLayout ll = (LinearLayout) row;
+            for (int c = 0; c < ll.getChildCount(); c++) {
+                View v = ll.getChildAt(c);
+                if (v instanceof Button && v.getTag() instanceof String) {
+                    Catalog.Item ep = byUrl.get((String) v.getTag());
+                    if (ep != null) ((Button) v).setText(episodeButtonLabel(ep, vc));
+                }
+            }
+        }
+    }
+
+    // ================= 详情页「缓存剧集」面板（列容量 + 一键离线缓存） =================
+
+    private void openCacheSheet() {
+        if (!store.cacheModeEnabled()) {
+            Ui.toast(this, "请先在「我的 → 设置」中开启离线缓存模式");
+            return;
+        }
+        if (selected.isEmpty()) {
+            Ui.toast(this, "剧集正在加载，请稍候");
+            return;
+        }
+        final VideoCache vc = VideoCache.get(this);
+        final LinearLayout box = Ui.column(this);
+
+        // 顶部容量进度提示
+        final TextView quotaText = Ui.label(this, "", 13, Ui.ACCENT_LIGHT);
+        quotaText.setTypeface(null, Typeface.BOLD);
+        box.addView(quotaText);
+        box.addView(Ui.gap(this, 6));
+
+        final ProgressBar quotaBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        quotaBar.setMax(1000);
+        quotaBar.setProgressDrawable(Ui.progressBar(Ui.CHIP, Ui.ACCENT, Ui.ACCENT_LIGHT, Ui.dp(this, 6)));
+        box.addView(quotaBar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 6)));
+        box.addView(Ui.gap(this, 10));
+
+        final LinearLayout listCol = Ui.column(this);
+        final ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(listCol);
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int maxH = Math.min(Ui.dp(this, Ui.tv(this) ? 330 : 380), Math.max(Ui.dp(this, 220), screenH * 50 / 100));
+        box.addView(sv, new LinearLayout.LayoutParams(-1, maxH));
+
+        final int showLimit = Math.min(selected.size(), 60);
+        final int probeCount = Math.min(showLimit, 40);
+        final TextView[] sizeViews = new TextView[showLimit];
+        final Button[] actionBtns = new Button[showLimit];
+
+        final Runnable refreshRows = () -> {
+            long used = vc.totalUsedBytes();
+            long limit = vc.limitBytes();
+            long remain = Math.max(0, limit - used);
+            quotaText.setText("已用 " + VideoCache.formatBytes(used) + " / 上限 "
+                    + VideoCache.formatLimitMb(store.cacheLimitMb())
+                    + "（剩余 " + VideoCache.formatBytes(remain) + "）");
+            quotaBar.setProgress(limit > 0 ? (int) Math.min(1000, used * 1000L / limit) : 0);
+
+            for (int i = 0; i < showLimit; i++) {
+                Catalog.Item ep = selected.get(i);
+                VideoCache.Entry ce = vc.entryForUrl(ep.url);
+                VideoCache.SizeEstimate est = vc.cachedProbe(ep.url);
+                TextView svLabel = sizeViews[i];
+                Button act = actionBtns[i];
+                if (svLabel == null || act == null) continue;
+                if (ce != null && ce.state == VideoCache.STATE_DONE) {
+                    svLabel.setText("已缓存 · " + VideoCache.formatBytes(ce.bytesDownloaded));
+                    svLabel.setTextColor(Ui.ACCENT_LIGHT);
+                    act.setText("播放");
+                } else if (ce != null && ce.state == VideoCache.STATE_DOWNLOADING) {
+                    svLabel.setText("缓存中 " + ce.progressPercent() + "% · " + VideoCache.formatBytes(ce.bytesDownloaded));
+                    svLabel.setTextColor(Ui.WARN);
+                    act.setText("取消");
+                } else if (ce != null && ce.state == VideoCache.STATE_QUEUED) {
+                    svLabel.setText("等待缓存中…");
+                    svLabel.setTextColor(Ui.MUTED);
+                    act.setText("取消");
+                } else if (ce != null && ce.state == VideoCache.STATE_ERROR) {
+                    svLabel.setText("失败：" + ce.error);
+                    svLabel.setTextColor(Ui.BAD);
+                    act.setText("重试");
+                } else {
+                    svLabel.setText(est == null ? (i < probeCount ? "正在测算大小…" : "未测算（点缓存可直接下载）") : ("大小：" + est.format()));
+                    svLabel.setTextColor(Ui.MUTED);
+                    act.setText("缓存");
+                }
+            }
+        };
+
+        for (int i = 0; i < showLimit; i++) {
+            final int epIndex = i;
+            final Catalog.Item ep = selected.get(i);
+            String epName = Catalog.episodeTitle(ep);
+            if (epName.isEmpty()) epName = "第 " + (i + 1) + " 集";
+            final String finalEpName = epName;
+
+            LinearLayout row = Ui.row(this);
+            row.setBackground(Ui.rounded(this, Ui.CARD, 0, 0, 10));
+            row.setPadding(Ui.dp(this, 12), Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8));
+
+            LinearLayout info = Ui.column(this);
+            TextView titleV = Ui.label(this, epName, 14, Ui.TEXT);
+            titleV.setTypeface(null, Typeface.BOLD);
+            titleV.setSingleLine(true);
+            titleV.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(titleV);
+
+            TextView sizeV = Ui.label(this, "正在测算大小…", 12, Ui.MUTED);
+            sizeV.setSingleLine(true);
+            sizeV.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(sizeV);
+            sizeViews[i] = sizeV;
+            row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+            Button btn = Ui.outline(this, "缓存", () -> {
+                VideoCache.Entry cur = vc.entryForUrl(ep.url);
+                if (cur != null && cur.state == VideoCache.STATE_DONE) {
+                    play(epIndex);
+                    return;
+                }
+                if (cur != null && (cur.state == VideoCache.STATE_DOWNLOADING || cur.state == VideoCache.STATE_QUEUED)) {
+                    vc.cancel(ep.url);
+                    Ui.toast(this, "已取消缓存：" + finalEpName);
+                    refreshRows.run();
+                    return;
+                }
+                // 确保元数据完整后入队
+                Catalog.Item copy = Catalog.Item.from(ep.json());
+                copy.source = item.source;
+                copy.sourceName = item.sourceName;
+                copy.poster = item.poster;
+                if (copy.vodId.isEmpty()) copy.vodId = item.vodId;
+                VideoCache.SizeEstimate est = vc.cachedProbe(ep.url);
+                long estBytes = est != null ? est.bytes : -1;
+                String err = vc.enqueue(copy, item.title, finalEpName, estBytes);
+                if (err != null) UiDialog.message(this, "无法开始缓存", err);
+                else Ui.toast(this, "已加入离线缓存：" + finalEpName);
+                refreshRows.run();
+            });
+            btn.setMinWidth(Ui.dp(this, 68));
+            btn.setMinHeight(Ui.dp(this, 36));
+            btn.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 36));
+            bLp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+            row.addView(btn, bLp);
+            actionBtns[i] = btn;
+
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(-1, -2);
+            rowLp.setMargins(0, 0, 0, Ui.dp(this, 8));
+            listCol.addView(row, rowLp);
+        }
+
+        if (selected.size() > showLimit) {
+            listCol.addView(Ui.label(this, "仅列出前 " + showLimit + " 集（共 " + selected.size() + " 集）", 12, Ui.FAINT));
+        }
+
+        refreshRows.run();
+        activeCacheDialogRefresh = refreshRows;
+        Dialog dlg = UiDialog.custom(this, "缓存剧集 · " + shortEpisodeLabel(item.title, 18), box, null, null);
+        dlg.setOnDismissListener(d -> {
+            if (activeCacheDialogRefresh == refreshRows) activeCacheDialogRefresh = null;
+        });
+
+        // 后台逐集异步探测容量大小（单集实时回填，不卡顿界面）
+        worker.execute(() -> {
+            for (int i = 0; i < probeCount; i++) {
+                if (isFinishing() || isDestroyed() || activeCacheDialogRefresh != refreshRows) break;
+                Catalog.Item ep = selected.get(i);
+                if (vc.entryForUrl(ep.url) != null || vc.cachedProbe(ep.url) != null) continue;
+                vc.probeSize(ep);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && activeCacheDialogRefresh == refreshRows) refreshRows.run();
+                });
+            }
+        });
     }
 
     private void restoreScroll() {
@@ -642,6 +937,8 @@ public final class DetailActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        activeCacheDialogRefresh = null;
+        VideoCache.get(this).removeListener(cacheListener);
         clockHandler.removeCallbacks(clockTick);
         worker.shutdownNow();
         super.onDestroy();

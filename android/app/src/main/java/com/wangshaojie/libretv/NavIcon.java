@@ -183,10 +183,31 @@ final class NavIcon extends Drawable {
             canvas.drawLine(10.5f,12f,19.5f,12f,paint);
             canvas.drawLine(15.8f,8.4f,19.5f,12f,paint);canvas.drawLine(15.8f,15.6f,19.5f,12f,paint);
         } else if(name.equals("update")){
-            // 检查更新（圆弧刷新 + 向下下载箭头）
+            // 检查更新（向下下载箭头 + 托盘）
             canvas.drawLine(12f,4.5f,12f,14.5f,paint);
             canvas.drawLine(8.2f,10.8f,12f,14.5f,paint);canvas.drawLine(15.8f,10.8f,12f,14.5f,paint);
             Path tray=new Path();tray.moveTo(5f,15.5f);tray.lineTo(5f,19f);tray.lineTo(19f,19f);tray.lineTo(19f,15.5f);canvas.drawPath(tray,paint);
+        } else if(name.equals("menu")){
+            // 汉堡折叠菜单（三条圆角横线）
+            canvas.drawLine(4f,6.5f,20f,6.5f,paint);
+            canvas.drawLine(4f,12f,20f,12f,paint);
+            canvas.drawLine(4f,17.5f,20f,17.5f,paint);
+        } else if(name.equals("settings")){
+            // 极简齿轮设置图标
+            canvas.drawCircle(12f,12f,3.2f,paint);
+            canvas.drawCircle(12f,12f,7.2f,paint);
+            for(int i=0;i<8;i++){
+                double rad=Math.toRadians(i*45);
+                float x1=(float)(12f+7.3f*Math.cos(rad)),y1=(float)(12f+7.3f*Math.sin(rad));
+                float x2=(float)(12f+9.5f*Math.cos(rad)),y2=(float)(12f+9.5f*Math.sin(rad));
+                canvas.drawLine(x1,y1,x2,y2,paint);
+            }
+        } else if(name.equals("download")||name.equals("offline")){
+            // 离线缓存（云/圆框内向下箭头）
+            canvas.drawRoundRect(3.5f,4f,20.5f,20f,4f,4f,paint);
+            canvas.drawLine(12f,7.5f,12f,15.2f,paint);
+            canvas.drawLine(8.6f,12.2f,12f,15.6f,paint);
+            canvas.drawLine(15.4f,12.2f,12f,15.6f,paint);
         } else {
             // my / user
             canvas.drawCircle(12,7.5f,3.8f,paint);canvas.drawArc(4.5f,13.5f,19.5f,25.5f,180,180,false,paint);

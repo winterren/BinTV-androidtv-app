@@ -38,6 +38,24 @@ public final class MainActivity extends Activity {
     private LinearLayout headerView;
     private TextView pageTitle;
     private final Map<String, Button> navigation = new LinkedHashMap<>();
+    // 手机端折叠汉堡抽屉导航（TV 端完全不启用，保证 TV 界面零变化）
+    private FrameLayout phoneDrawerOverlay;
+    private LinearLayout phoneDrawerPanel;
+    private View phoneDrawerScrim;
+    private Button phoneMenuBtn, phoneSearchBtn;
+    private TextView phoneTopTitle;
+    private final Map<String, LinearLayout> phoneDrawerRows = new LinkedHashMap<>();
+    private final Map<String, NavIcon> phoneDrawerIcons = new LinkedHashMap<>();
+    private final Map<String, TextView> phoneDrawerLabels = new LinkedHashMap<>();
+    private TextView phoneDrawerCacheBadge;
+    private boolean phoneDrawerOpen;
+    private Button tvCacheNavBtn;
+    private Runnable offlineRefreshHook;
+    private final VideoCache.Listener cacheListener = () -> {
+        if (isFinishing() || isDestroyed()) return;
+        updateDrawerCacheBadge();
+        if ("offline".equals(page) && offlineRefreshHook != null) offlineRefreshHook.run();
+    };
     private final List<Future<?>> tasks = new ArrayList<>();
     private final Map<String, List<Catalog.Item>> grouped = new LinkedHashMap<>();
     private JSONObject channelHealth = new JSONObject();
@@ -91,10 +109,10 @@ public final class MainActivity extends Activity {
         root.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         Ui.inset(this, root);
 
-        // ---- 极窄 BT 风格深色左侧图标栏（TV）/ 底部导航栏（手机） ----
-        LinearLayout nav = tv ? Ui.column(this) : Ui.row(this);
-        nav.setBackgroundColor(Ui.NAV_BG);
+        // ---- 极窄 BT 风格深色左侧图标栏（TV）/ 顶部汉堡折叠抽屉导航（手机，互不干扰） ----
+        LinearLayout nav = tv ? Ui.column(this) : null;
         if (tv) {
+            nav.setBackgroundColor(Ui.NAV_BG);
             nav.setGravity(Gravity.CENTER_HORIZONTAL);
             nav.setPadding(Ui.dp(this, 10), Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 14));
             // 顶部极简单色草帽品牌标 + 彬tv
@@ -110,44 +128,32 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams bnLp = new LinearLayout.LayoutParams(-2, -2);
             bnLp.setMargins(0, 0, 0, Ui.dp(this, 18));
             nav.addView(brandName, bnLp);
-        } else {
-            nav.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
-        }
 
-        String[] names = tv
-                ? new String[]{"首页", "电影", "剧集", "直播", "搜索", "我的"}
-                : new String[]{"首页", "电影", "直播", "搜索", "我的"};
-        String[] keys = tv
-                ? new String[]{"home", "movie", "tv", "live", "search", "my"}
-                : new String[]{"home", "movie", "live", "search", "my"};
-        Runnable[] actions = tv
-                ? new Runnable[]{this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::live, this::search, this::mine}
-                : new Runnable[]{this::home, () -> browsePrimary("movie"), this::live, this::search, this::mine};
+            String[] names = {"首页", "电影", "剧集", "直播", "搜索", "缓存", "我的"};
+            String[] keys = {"home", "movie", "tv", "live", "search", "offline", "my"};
+            Runnable[] actions = {this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::live, this::search, this::offlineCache, this::mine};
 
-        for (int n = 0; n < names.length; n++) {
-            final Runnable act = actions[n];
-            Button button = Ui.navigation(this, names[n], keys[n], () -> {
-                backStack.clear(); // 一级栏目平级切换时清掉旧子页返回栈，防止跨栏目返回错乱
-                act.run();
-            });
-            if (tv) {
+            for (int n = 0; n < names.length; n++) {
+                final Runnable act = actions[n];
+                Button button = Ui.navigation(this, names[n], keys[n], () -> {
+                    backStack.clear(); // 一级栏目平级切换时清掉旧子页返回栈，防止跨栏目返回错乱
+                    act.run();
+                });
                 button.setOnKeyListener((v, keyCode, event) -> {
                     if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.getAction() == KeyEvent.ACTION_DOWN) {
                         return enterContentFromNav();
                     }
                     return false;
                 });
-            }
-            navigation.put(keys[n], button);
-            if (tv) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 58), Ui.dp(this, 56));
-                lp.setMargins(0, 0, 0, Ui.dp(this, 8));
+                navigation.put(keys[n], button);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 58), Ui.dp(this, 54));
+                lp.setMargins(0, 0, 0, Ui.dp(this, 6));
                 nav.addView(button, lp);
-            } else {
-                nav.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1));
+                if ("offline".equals(keys[n])) {
+                    tvCacheNavBtn = button;
+                    button.setVisibility(store.cacheModeEnabled() ? View.VISIBLE : View.GONE);
+                }
             }
-        }
-        if (tv) {
             nav.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
             TextView ver = Ui.label(this, "TV", 10, Ui.FAINT);
             ver.setGravity(Gravity.CENTER);
@@ -156,6 +162,35 @@ public final class MainActivity extends Activity {
             View divider = new View(this);
             divider.setBackgroundColor(Ui.LINE);
             root.addView(divider, new LinearLayout.LayoutParams(1, -1));
+        } else {
+            // 手机端：顶部紧凑导航栏（汉堡折叠键 / 返回键 + 当前标题 + 快捷搜索）
+            LinearLayout topBar = Ui.row(this);
+            topBar.setBackgroundColor(Ui.NAV_BG);
+            topBar.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+            phoneMenuBtn = Ui.icon(this, "menu", "打开导航菜单", () -> {
+                if (isPrimary(page)) openPhoneDrawer();
+                else goBack();
+            });
+            topBar.addView(phoneMenuBtn);
+
+            phoneTopTitle = Ui.label(this, "彬tv", 17, Ui.TEXT);
+            phoneTopTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+            phoneTopTitle.setSingleLine(true);
+            phoneTopTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, -2, 1);
+            tLp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+            topBar.addView(phoneTopTitle, tLp);
+
+            phoneSearchBtn = Ui.icon(this, "search", "全源搜索", () -> {
+                backStack.clear();
+                search();
+            });
+            topBar.addView(phoneSearchBtn);
+
+            root.addView(topBar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 54)));
+            View hDiv = new View(this);
+            hDiv.setBackgroundColor(Ui.LINE);
+            root.addView(hDiv, new LinearLayout.LayoutParams(-1, 1));
         }
 
         // ---- 右侧主内容区（无固定占行标题栏，右上角轻量悬浮实时时钟） ----
@@ -206,15 +241,18 @@ public final class MainActivity extends Activity {
         }
 
         root.addView(mainWrap, tv ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!tv) {
-            View hDiv = new View(this);
-            hDiv.setBackgroundColor(Ui.LINE);
-            root.addView(hDiv, new LinearLayout.LayoutParams(-1, 1));
-            root.addView(nav, new LinearLayout.LayoutParams(-1, Ui.dp(this, 66)));
+        if (tv) {
+            setContentView(root);
+        } else {
+            FrameLayout phoneShell = new FrameLayout(this);
+            phoneShell.setBackgroundColor(Ui.BG);
+            phoneShell.addView(root, new FrameLayout.LayoutParams(-1, -1));
+            buildPhoneDrawer(phoneShell);
+            setContentView(phoneShell);
         }
-
-        setContentView(root);
+        VideoCache.get(this).addListener(cacheListener);
         channelHealth = store.object("channel-health");
+        syncCacheMenuVisibility();
         if (tv) clockTick.run();
         restorePage(b);
         if (!tv) { root.setFocusableInTouchMode(true); root.requestFocus(); }
@@ -325,7 +363,7 @@ public final class MainActivity extends Activity {
 
     private static boolean isPrimary(String key) {
         return key.equals("home") || key.equals("catalog:movie") || key.equals("catalog:tv")
-                || key.equals("live") || key.equals("search") || key.equals("my");
+                || key.equals("live") || key.equals("search") || key.equals("offline") || key.equals("my");
     }
 
     private void goTo(String key) {
@@ -334,6 +372,8 @@ public final class MainActivity extends Activity {
             if (key.equals("home")) home();
             else if (key.equals("search") || key.equals("vod")) search();
             else if (key.equals("live")) live();
+            else if (key.equals("offline")) offlineCache();
+            else if (key.equals("settings")) settings();
             else if (key.equals("my")) mine();
             else if (key.startsWith("catalog:")) {
                 String rest = key.substring(8);
@@ -351,7 +391,7 @@ public final class MainActivity extends Activity {
     private void goBack() {
         if (!backStack.isEmpty()) { String target = backStack.pop(); goTo(target); return; }
         // 二级子页即使返回栈为空也稳稳回到「我的」，绝不越级跳回首页主菜单
-        if (page.equals("favorites") || page.equals("history") || page.equals("sources")) {
+        if (page.equals("favorites") || page.equals("history") || page.equals("sources") || page.equals("settings")) {
             goTo("my");
             return;
         }
@@ -981,16 +1021,23 @@ public final class MainActivity extends Activity {
         String updateSub = hasNewUpdate
                 ? ("发现新版本 v" + latestRelease.versionName + "，点击下载更新")
                 : ("当前 v" + BuildConfig.VERSION_NAME + " · 检查 GitHub 新版");
+        boolean cacheOn = store.cacheModeEnabled();
+        VideoCache vc = VideoCache.get(this);
+        int cachedDone = vc.completedCount();
+        int cachedActive = vc.activeCount();
+        String cacheBadge = cachedActive > 0 ? ("下载中 " + cachedActive) : (cachedDone > 0 ? (cachedDone + " 集") : "");
         Object[][] tiles = {
                 {"favorites", "star", "我的收藏", "收藏的影片与直播频道", favCount > 0 ? (favCount + " 项") : ""},
                 {"history", "history", "观看记录", "点播自动保存续播进度", histCount > 0 ? (histCount + " 条") : ""},
                 {"sources", "sources", "源管理", "添加片源、启用与健康检查", srcCount + " 个"},
                 {"probe", "probe", "批量测活", "并发检测全部源或直播通道", ""},
-                {"discover", "discover", "首页片单来源", cmsOnly ? "当前：仅已启用片源" : "当前：豆瓣热门优先", ""},
                 {"transfer", "transfer", "配置导入 / 导出", "备份或迁移源、收藏与记录", ""},
-                {"cache", "trash", "清理缓存", "清除片单推荐与封面缓存", ""},
-                {"about", "strawhat", "关于与许可", "本地无广告 · 开源许可说明", ""},
-                {"update", "update", "检查更新", updateSub, hasNewUpdate ? "有新版" : ""}
+                cacheOn
+                        ? new Object[]{"offline", "download", "离线缓存", "已用 " + VideoCache.formatBytes(vc.totalUsedBytes()) + " / 上限 " + VideoCache.formatLimitMb(store.cacheLimitMb()), cacheBadge}
+                        : new Object[]{"cache", "trash", "清理缓存", "清除片单推荐与封面缓存", ""},
+                {"settings", "settings", "设置", "界面模式、播放偏好与离线缓存", cacheOn ? "缓存已开" : ""},
+                {"update", "update", "检查更新", updateSub, hasNewUpdate ? "有新版" : ""},
+                {"about", "strawhat", "关于与许可", "本地无广告 · 开源许可说明", ""}
         };
 
         int cols = tv ? 3 : 2;
@@ -1060,8 +1107,582 @@ public final class MainActivity extends Activity {
         else if ("discover".equals(key)) recommendSettings();
         else if ("transfer".equals(key)) transfer();
         else if ("cache".equals(key)) confirmClearCache();
+        else if ("offline".equals(key)) offlineCache();
+        else if ("settings".equals(key)) settings();
         else if ("about".equals(key)) about();
         else if ("update".equals(key)) checkUpdate(true);
+    }
+
+    // ================= 手机端折叠汉堡抽屉菜单（仅手机模式启用，零影响 TV） =================
+
+    private void buildPhoneDrawer(FrameLayout shell) {
+        phoneDrawerOverlay = new FrameLayout(this);
+        phoneDrawerOverlay.setVisibility(View.GONE);
+        phoneDrawerOverlay.setClickable(true);
+
+        phoneDrawerScrim = new View(this);
+        phoneDrawerScrim.setBackgroundColor(0xA8000000);
+        phoneDrawerScrim.setOnClickListener(v -> closePhoneDrawer());
+        phoneDrawerOverlay.addView(phoneDrawerScrim, new FrameLayout.LayoutParams(-1, -1));
+
+        int drawerWidth = Ui.dp(this, 268);
+        LinearLayout panelWrap = Ui.row(this);
+        phoneDrawerPanel = Ui.column(this);
+        phoneDrawerPanel.setBackgroundColor(0xFF11151B);
+        phoneDrawerPanel.setClickable(true);
+        phoneDrawerPanel.setPadding(Ui.dp(this, 14), Ui.dp(this, 28), Ui.dp(this, 14), Ui.dp(this, 20));
+
+        // 抽屉顶部品牌标
+        LinearLayout brandRow = Ui.row(this);
+        brandRow.setPadding(Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 14));
+        ImageView hat = new ImageView(this);
+        hat.setImageDrawable(new NavIcon("strawhat", Ui.dp(this, 28), Ui.ACCENT_LIGHT));
+        hat.setScaleType(ImageView.ScaleType.CENTER);
+        brandRow.addView(hat, new LinearLayout.LayoutParams(Ui.dp(this, 32), Ui.dp(this, 32)));
+        LinearLayout brandCol = Ui.column(this);
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(0, -2, 1);
+        bLp.setMargins(Ui.dp(this, 10), 0, 0, 0);
+        TextView bt = Ui.label(this, "彬tv", 18, Ui.TEXT);
+        bt.setTypeface(null, android.graphics.Typeface.BOLD);
+        brandCol.addView(bt);
+        brandCol.addView(Ui.label(this, "v" + BuildConfig.VERSION_NAME + " · 手机端", 11, Ui.MUTED));
+        brandRow.addView(brandCol, bLp);
+        phoneDrawerPanel.addView(brandRow);
+
+        View topDiv = new View(this);
+        topDiv.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams tdLp = new LinearLayout.LayoutParams(-1, 1);
+        tdLp.setMargins(0, 0, 0, Ui.dp(this, 10));
+        phoneDrawerPanel.addView(topDiv, tdLp);
+
+        LinearLayout navList = Ui.column(this);
+        addPhoneDrawerItem(navList, "home", "home", "首页推荐", () -> { backStack.clear(); home(); });
+        addPhoneDrawerItem(navList, "movie", "movie", "电影片库", () -> { backStack.clear(); browsePrimary("movie"); });
+        addPhoneDrawerItem(navList, "tv", "tv", "热播剧集", () -> { backStack.clear(); browsePrimary("tv"); });
+        addPhoneDrawerItem(navList, "live", "live", "电视直播", () -> { backStack.clear(); live(); });
+        addPhoneDrawerItem(navList, "search", "search", "全源搜索", () -> { backStack.clear(); search(); });
+        addPhoneDrawerItem(navList, "offline", "download", "离线缓存", () -> { backStack.clear(); offlineCache(); });
+        addPhoneDrawerItem(navList, "my", "my", "我的", () -> { backStack.clear(); mine(); });
+
+        View midDiv = new View(this);
+        midDiv.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams mdLp = new LinearLayout.LayoutParams(-1, 1);
+        mdLp.setMargins(Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6), Ui.dp(this, 10));
+        navList.addView(midDiv, mdLp);
+
+        addPhoneDrawerItem(navList, "settings", "settings", "基础设置", () -> {
+            backStack.clear();
+            backStack.push("my");
+            settings();
+        });
+
+        ScrollView sv = Ui.scroll(this, navList);
+        phoneDrawerPanel.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        panelWrap.addView(phoneDrawerPanel, new LinearLayout.LayoutParams(drawerWidth, -1));
+        View rightDiv = new View(this);
+        rightDiv.setBackgroundColor(Ui.LINE);
+        panelWrap.addView(rightDiv, new LinearLayout.LayoutParams(1, -1));
+
+        phoneDrawerOverlay.addView(panelWrap, new FrameLayout.LayoutParams(-2, -1, Gravity.START));
+        shell.addView(phoneDrawerOverlay, new FrameLayout.LayoutParams(-1, -1));
+        syncCacheMenuVisibility();
+    }
+
+    private void addPhoneDrawerItem(LinearLayout parent, String key, String iconKey, String title, Runnable action) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        row.setClickable(true);
+        NavIcon ic = new NavIcon(iconKey, Ui.dp(this, 20), Ui.MUTED);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(ic);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        row.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24)));
+
+        TextView label = Ui.label(this, title, 15, Ui.TEXT);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, -2, 1);
+        lLp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 6), 0);
+        row.addView(label, lLp);
+
+        if ("offline".equals(key)) {
+            phoneDrawerCacheBadge = Ui.label(this, "", 11, Ui.ACCENT_LIGHT);
+            phoneDrawerCacheBadge.setBackground(Ui.rounded(this, Ui.ACCENT_SOFT, 0, 0, 999));
+            phoneDrawerCacheBadge.setPadding(Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2));
+            phoneDrawerCacheBadge.setVisibility(View.GONE);
+            row.addView(phoneDrawerCacheBadge);
+        }
+
+        row.setOnClickListener(v -> {
+            closePhoneDrawer();
+            action.run();
+        });
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+        rLp.setMargins(0, 0, 0, Ui.dp(this, 4));
+        parent.addView(row, rLp);
+
+        phoneDrawerRows.put(key, row);
+        phoneDrawerIcons.put(key, ic);
+        phoneDrawerLabels.put(key, label);
+    }
+
+    private void openPhoneDrawer() {
+        if (phoneDrawerOverlay == null || phoneDrawerOpen) return;
+        phoneDrawerOpen = true;
+        updateDrawerCacheBadge();
+        phoneDrawerOverlay.setVisibility(View.VISIBLE);
+        int w = Ui.dp(this, 269);
+        phoneDrawerPanel.setTranslationX(-w);
+        phoneDrawerScrim.setAlpha(0f);
+        phoneDrawerPanel.animate().translationX(0f).setDuration(190).start();
+        phoneDrawerScrim.animate().alpha(1f).setDuration(190).start();
+    }
+
+    private void closePhoneDrawer() {
+        if (phoneDrawerOverlay == null || !phoneDrawerOpen) return;
+        phoneDrawerOpen = false;
+        int w = Ui.dp(this, 269);
+        phoneDrawerPanel.animate().translationX(-w).setDuration(160).withEndAction(() -> {
+            if (!phoneDrawerOpen && phoneDrawerOverlay != null) phoneDrawerOverlay.setVisibility(View.GONE);
+        }).start();
+        phoneDrawerScrim.animate().alpha(0f).setDuration(160).start();
+    }
+
+    private void syncCacheMenuVisibility() {
+        boolean on = store != null && store.cacheModeEnabled();
+        if (tvCacheNavBtn != null) tvCacheNavBtn.setVisibility(on ? View.VISIBLE : View.GONE);
+        LinearLayout drawerRow = phoneDrawerRows.get("offline");
+        if (drawerRow != null) drawerRow.setVisibility(on ? View.VISIBLE : View.GONE);
+        updateDrawerCacheBadge();
+    }
+
+    private void updateDrawerCacheBadge() {
+        if (phoneDrawerCacheBadge == null) return;
+        VideoCache vc = VideoCache.get(this);
+        int done = vc.completedCount();
+        int active = vc.activeCount();
+        if (active > 0) {
+            phoneDrawerCacheBadge.setText("下载中 " + active);
+            phoneDrawerCacheBadge.setVisibility(View.VISIBLE);
+        } else if (done > 0) {
+            phoneDrawerCacheBadge.setText(done + " 集");
+            phoneDrawerCacheBadge.setVisibility(View.VISIBLE);
+        } else {
+            phoneDrawerCacheBadge.setVisibility(View.GONE);
+        }
+    }
+
+    // ================= 基础设置页（界面模式 / 播放偏好 / 离线缓存模式与上限） =================
+
+    private void settings() {
+        pushBack();
+        reset("settings");
+        boolean tv = Ui.tv(this);
+        LinearLayout body = Ui.column(this);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 18));
+        mainScroll = Ui.scroll(this, body);
+        content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        String mode = Ui.uiMode(this);
+        String modeLabel = "tv".equals(mode) ? "强制 TV 大屏模式"
+                : ("phone".equals(mode) ? "强制手机模式" : ("自动检测（" + (tv ? "TV" : "手机") + "）"));
+        boolean cmsOnly = store.object("preferences").optString("discover", "douban").equals("cms");
+        boolean cacheOn = store.cacheModeEnabled();
+        int limitMb = store.cacheLimitMb();
+        VideoCache vc = VideoCache.get(this);
+        long usedBytes = vc.totalUsedBytes();
+
+        final View[] firstRow = {null};
+
+        // 1. 界面与浏览
+        body.addView(Ui.sectionTag(this, "settings", "界面与播放"));
+        body.addView(Ui.gap(this, 8));
+
+        View r1 = settingRow("tv", "界面模式（TV / 手机）",
+                "如手机魔改固件的电视盒子被识别为手机端，可在此强制切换为 TV 模式",
+                modeLabel, this::pickUiMode);
+        firstRow[0] = r1;
+        body.addView(r1);
+
+        body.addView(settingRow("discover", "首页片单来源",
+                "选择首页推荐片单来自豆瓣热门或仅从已启用片源拉取",
+                cmsOnly ? "仅已启用片源" : "豆瓣热门优先", this::recommendSettings));
+
+        body.addView(settingRow("speed", "默认播放倍速",
+                "进入点播播放器时自动使用的初始播放倍速",
+                formatSpeedLabel(store.defaultPlaybackSpeed()), this::pickDefaultSpeed));
+
+        body.addView(settingRow("next", "播完自动连播下一集",
+                "剧集当前集播放结束时自动无缝切换下一集",
+                store.autoNextEpisode() ? "已开启" : "已关闭", () -> {
+                    store.setAutoNextEpisode(!store.autoNextEpisode());
+                    restoring = true;
+                    try { settings(); } finally { restoring = false; }
+                }));
+
+        // 2. 离线缓存（默认关闭，默认上限 2.5 GB）
+        body.addView(Ui.gap(this, 10));
+        body.addView(Ui.sectionTag(this, "download", "离线缓存（默认关闭）"));
+        body.addView(Ui.gap(this, 8));
+
+        body.addView(settingRow("download", "开启离线缓存模式",
+                "开启后可在详情页查看剧集大小并下载到本地，断网也能离线观看",
+                cacheOn ? "已开启" : "已关闭", () -> {
+                    boolean next = !store.cacheModeEnabled();
+                    store.setCacheModeEnabled(next);
+                    syncCacheMenuVisibility();
+                    Ui.toast(this, next ? "已开启离线缓存模式，菜单中已显示「离线缓存」" : "已关闭离线缓存模式");
+                    restoring = true;
+                    try { settings(); } finally { restoring = false; }
+                }));
+
+        body.addView(settingRow("sources", "离线缓存容量上限",
+                "当前已用 " + VideoCache.formatBytes(usedBytes) + " / 上限 " + VideoCache.formatLimitMb(limitMb) + "（默认 2.5 GB，防止占满存储）",
+                VideoCache.formatLimitMb(limitMb), this::pickCacheLimit));
+
+        if (cacheOn || !vc.listAll().isEmpty()) {
+            body.addView(settingRow("download", "管理离线缓存",
+                    "查看下载进度、离线播放已缓存剧集或删除释放空间",
+                    vc.completedCount() + " 集 · " + VideoCache.formatBytes(usedBytes), () -> {
+                        backStack.push("settings");
+                        offlineCache();
+                    }));
+        }
+
+        // 3. 临时缓存清理
+        body.addView(Ui.gap(this, 10));
+        body.addView(Ui.sectionTag(this, "trash", "临时数据"));
+        body.addView(Ui.gap(this, 8));
+
+        body.addView(settingRow("trash", "清理片单与封面临时缓存",
+                "仅清理临时推荐缓存与海报缓存，不影响已下载的离线缓存视频",
+                "清理", this::confirmClearCache));
+
+        if (tv && firstRow[0] != null) {
+            final View target = firstRow[0];
+            content.post(() -> { if (!isFinishing() && !isDestroyed()) target.requestFocus(); });
+        }
+        status.setText("设置保存在设备本地 · 离线缓存默认关闭，上限 2.5 GB");
+    }
+
+    private LinearLayout settingRow(String iconKey, String title, String subtitle, String value, Runnable onClick) {
+        LinearLayout card = Ui.row(this);
+        card.setBackground(Ui.focus());
+        card.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 12));
+        Ui.focusable(card, this);
+        card.setClickable(true);
+        card.setOnClickListener(v -> onClick.run());
+
+        FrameLayout iconBox = new FrameLayout(this);
+        iconBox.setBackground(Ui.rounded(this, Ui.CHIP, 0, 0, 9));
+        NavIcon ic = new NavIcon(iconKey, Ui.dp(this, 18), Ui.ACCENT_LIGHT);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(ic);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iconBox.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        card.addView(iconBox, new LinearLayout.LayoutParams(Ui.dp(this, 36), Ui.dp(this, 36)));
+
+        LinearLayout textCol = Ui.column(this);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, -2, 1);
+        tLp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 10), 0);
+        TextView tvTitle = Ui.label(this, title, 15, Ui.TEXT);
+        tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvTitle.setSingleLine(true);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textCol.addView(tvTitle);
+        TextView tvSub = Ui.label(this, subtitle, 12, Ui.MUTED);
+        tvSub.setMaxLines(2);
+        tvSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        textCol.addView(tvSub);
+        card.addView(textCol, tLp);
+
+        TextView val = Ui.label(this, value, 12, Ui.ACCENT_LIGHT);
+        val.setTypeface(null, android.graphics.Typeface.BOLD);
+        val.setBackground(Ui.rounded(this, Ui.ACCENT_SOFT, 0, 0, 999));
+        val.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 10), Ui.dp(this, 4));
+        val.setSingleLine(true);
+        card.addView(val);
+
+        card.setOnFocusChangeListener((v, focused) -> {
+            iconBox.setBackground(Ui.rounded(this, focused ? Ui.ACCENT : Ui.CHIP, 0, 0, 9));
+            ic.setColor(focused ? Ui.ON_ACCENT : Ui.ACCENT_LIGHT);
+        });
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, Ui.dp(this, 8));
+        card.setLayoutParams(lp);
+        return card;
+    }
+
+    private static String formatSpeedLabel(float s) {
+        if (Math.abs(s - 0.75f) < 0.01f) return "0.75×";
+        if (Math.abs(s - 1.25f) < 0.01f) return "1.25×";
+        if (Math.abs(s - 1.5f) < 0.01f) return "1.5×";
+        if (Math.abs(s - 2.0f) < 0.01f) return "2.0×";
+        return "1.0×";
+    }
+
+    private void pickDefaultSpeed() {
+        final float[] speeds = {0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+        final String[] labels = {"0.75×", "1.0×（默认）", "1.25×", "1.5×", "2.0×"};
+        float cur = store.defaultPlaybackSpeed();
+        int checked = 1;
+        for (int i = 0; i < speeds.length; i++) if (Math.abs(cur - speeds[i]) < 0.01f) checked = i;
+        UiDialog.list(this, "默认播放倍速", labels, checked, n -> {
+            store.setDefaultPlaybackSpeed(speeds[n]);
+            Ui.toast(this, "默认播放倍速已设为 " + formatSpeedLabel(speeds[n]));
+            restoring = true;
+            try { settings(); } finally { restoring = false; }
+        });
+    }
+
+    private void pickCacheLimit() {
+        final int[] limits = {1024, 1536, 2560, 4096, 5120, 8192};
+        final String[] labels = {"1.0 GB", "1.5 GB", "2.5 GB（默认推荐）", "4.0 GB", "5.0 GB", "8.0 GB"};
+        int cur = store.cacheLimitMb();
+        int checked = 2;
+        for (int i = 0; i < limits.length; i++) if (limits[i] == cur) checked = i;
+        UiDialog.list(this, "设置离线缓存总容量上限", labels, checked, n -> {
+            store.setCacheLimitMb(limits[n]);
+            Ui.toast(this, "离线缓存上限已调整为 " + VideoCache.formatLimitMb(limits[n]));
+            if ("settings".equals(page)) {
+                restoring = true;
+                try { settings(); } finally { restoring = false; }
+            } else if ("offline".equals(page) && offlineRefreshHook != null) {
+                offlineRefreshHook.run();
+            }
+        });
+    }
+
+    // ================= 离线缓存管理页（断网可播 · 容量上限管理） =================
+
+    private void offlineCache() {
+        reset("offline");
+        boolean tv = Ui.tv(this);
+        final VideoCache vc = VideoCache.get(this);
+
+        LinearLayout body = Ui.column(this);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 18));
+        mainScroll = Ui.scroll(this, body);
+        content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        if (tv) {
+            LinearLayout titleBar = Ui.row(this);
+            titleBar.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 86), Ui.dp(this, 10));
+            ImageView ic = new ImageView(this);
+            ic.setImageDrawable(new NavIcon("download", Ui.dp(this, 22), Ui.ACCENT_LIGHT));
+            ic.setScaleType(ImageView.ScaleType.CENTER);
+            LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(Ui.dp(this, 24), Ui.dp(this, 24));
+            icLp.setMargins(0, 0, Ui.dp(this, 8), 0);
+            titleBar.addView(ic, icLp);
+            titleBar.addView(Ui.heading(this, "离线缓存"));
+            body.addView(titleBar);
+        }
+
+        // 容量概览卡片
+        LinearLayout quotaCard = Ui.column(this);
+        quotaCard.setBackground(Ui.rounded(this, Ui.SURFACE, Ui.LINE, 1, 12));
+        quotaCard.setPadding(Ui.dp(this, 16), Ui.dp(this, 14), Ui.dp(this, 16), Ui.dp(this, 14));
+
+        final TextView quotaTitle = Ui.label(this, "", 14, Ui.TEXT);
+        quotaTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        quotaCard.addView(quotaTitle);
+        quotaCard.addView(Ui.gap(this, 8));
+
+        final ProgressBar quotaBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        quotaBar.setMax(1000);
+        quotaBar.setProgressDrawable(Ui.progressBar(Ui.CHIP, Ui.ACCENT, Ui.ACCENT_LIGHT, Ui.dp(this, 7)));
+        quotaCard.addView(quotaBar, new LinearLayout.LayoutParams(-1, Ui.dp(this, 7)));
+        quotaCard.addView(Ui.gap(this, 10));
+
+        LinearLayout quotaActions = Ui.row(this);
+        quotaActions.addView(Ui.outlineIcon(this, "settings", "调整上限", this::pickCacheLimit));
+        final Button clearAllBtn = Ui.outlineIcon(this, "trash", "全部清空", () -> {
+            UiDialog.confirm(this, "清空全部离线缓存？", "将删除所有已下载与正在下载的离线视频文件以释放存储空间。", "取消", "全部清空", () -> {
+                int removed = vc.clearAll();
+                Ui.toast(this, "已清空 " + removed + " 项离线缓存");
+            });
+        });
+        quotaActions.addView(clearAllBtn);
+        quotaCard.addView(Ui.hScroll(this, quotaActions), new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-1, -2);
+        qLp.setMargins(0, 0, 0, Ui.dp(this, 12));
+        body.addView(quotaCard, qLp);
+
+        final LinearLayout listContainer = Ui.column(this);
+        body.addView(listContainer, new LinearLayout.LayoutParams(-1, -2));
+
+        offlineRefreshHook = () -> {
+            if (!"offline".equals(page) || isFinishing() || isDestroyed()) return;
+            long used = vc.totalUsedBytes();
+            long limit = vc.limitBytes();
+            long remain = Math.max(0, limit - used);
+            int doneCnt = vc.completedCount();
+            int activeCnt = vc.activeCount();
+            quotaTitle.setText("已用 " + VideoCache.formatBytes(used)
+                    + " / 上限 " + VideoCache.formatLimitMb(store.cacheLimitMb())
+                    + "（剩余 " + VideoCache.formatBytes(remain) + "）  ·  已缓存 " + doneCnt + " 集"
+                    + (activeCnt > 0 ? (" · 下载中 " + activeCnt) : ""));
+            quotaBar.setProgress(limit > 0 ? (int) Math.min(1000, used * 1000L / limit) : 0);
+
+            List<VideoCache.Entry> all = vc.listAll();
+            clearAllBtn.setVisibility(all.isEmpty() ? View.GONE : View.VISIBLE);
+            listContainer.removeAllViews();
+
+            if (all.isEmpty()) {
+                LinearLayout emptyBox = Ui.column(this);
+                emptyBox.setBackground(Ui.rounded(this, Ui.CARD, 0, 0, 12));
+                emptyBox.setPadding(Ui.dp(this, 20), Ui.dp(this, 26), Ui.dp(this, 20), Ui.dp(this, 26));
+                emptyBox.setGravity(Gravity.CENTER_HORIZONTAL);
+                TextView t1 = Ui.label(this, "暂无离线缓存内容", 16, Ui.TEXT);
+                t1.setTypeface(null, android.graphics.Typeface.BOLD);
+                emptyBox.addView(t1);
+                emptyBox.addView(Ui.gap(this, 6));
+                TextView t2 = Ui.label(this, "进入任意影片详情页，点击「缓存剧集」查看大小并下载，断网也能离线播放。", 13, Ui.MUTED);
+                t2.setGravity(Gravity.CENTER);
+                emptyBox.addView(t2);
+                listContainer.addView(emptyBox);
+                status.setText("离线缓存支持无网络观看");
+                return;
+            }
+
+            for (VideoCache.Entry e : all) {
+                listContainer.addView(offlineEntryCard(e, vc));
+            }
+            status.setText("点击已缓存条目可直接离线播放 · 长按可删除");
+        };
+        offlineRefreshHook.run();
+    }
+
+    private LinearLayout offlineEntryCard(VideoCache.Entry entry, VideoCache vc) {
+        LinearLayout card = Ui.row(this);
+        card.setBackground(Ui.focus());
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        Ui.focusable(card, this);
+        card.setClickable(true);
+        card.setLongClickable(true);
+
+        // 迷你封面（离线优先读本地图缓存 / 莫兰迪首字兜底）
+        FrameLayout thumb = new FrameLayout(this);
+        Ui.clipRound(thumb, 6);
+        Catalog.Item dummy = entry.toCatalogItem();
+        LinearLayout ph = Ui.column(this);
+        ph.setGravity(Gravity.CENTER);
+        TextView g = Ui.label(this, "", 16, 0xE6EDF1F7);
+        g.setTypeface(null, android.graphics.Typeface.BOLD);
+        ph.addView(g);
+        ph.addView(new View(this));
+        ph.addView(Ui.label(this, "", 9, 0xA6EDF1F7));
+        thumb.addView(ph, new FrameLayout.LayoutParams(-1, -1));
+        Ui.bindMorandiPlaceholder(this, thumb, ph, dummy);
+        ImageView iv = new ImageView(this);
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.addView(iv, new FrameLayout.LayoutParams(-1, -1));
+        if (!entry.poster.isEmpty()) Images.load(this, entry.poster, iv);
+        card.addView(thumb, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 60)));
+
+        // 中部文字 + 进度
+        LinearLayout info = Ui.column(this);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(0, -2, 1);
+        iLp.setMargins(Ui.dp(this, 12), 0, Ui.dp(this, 10), 0);
+
+        String titleText = entry.seriesTitle.isEmpty() ? entry.fullTitle
+                : (entry.episodeTitle.isEmpty() ? entry.seriesTitle : (entry.seriesTitle + " · " + entry.episodeTitle));
+        TextView tvTitle = Ui.label(this, titleText, 15, Ui.TEXT);
+        tvTitle.setTypeface(null, android.graphics.Typeface.BOLD);
+        tvTitle.setSingleLine(true);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(tvTitle);
+        info.addView(Ui.gap(this, 3));
+
+        if (entry.state == VideoCache.STATE_DONE) {
+            TextView meta = Ui.label(this, "✓ 已缓存 · " + VideoCache.formatBytes(entry.bytesDownloaded) + " · 离线可播", 12, Ui.ACCENT_LIGHT);
+            meta.setSingleLine(true);
+            meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(meta);
+        } else if (entry.state == VideoCache.STATE_DOWNLOADING) {
+            String segInfo = entry.totalSegments > 0 ? ("（" + entry.doneSegments + "/" + entry.totalSegments + "）") : "";
+            TextView meta = Ui.label(this, "↓ 正在缓存 " + entry.progressPercent() + "% · " + VideoCache.formatBytes(entry.bytesDownloaded) + segInfo, 12, Ui.WARN);
+            meta.setSingleLine(true);
+            meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(meta);
+            info.addView(Ui.gap(this, 4));
+            ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            pb.setMax(100);
+            pb.setProgress(entry.progressPercent());
+            pb.setProgressDrawable(Ui.progressBar(Ui.CHIP, Ui.ACCENT, Ui.ACCENT_LIGHT, Ui.dp(this, 4)));
+            info.addView(pb, new LinearLayout.LayoutParams(-1, Ui.dp(this, 4)));
+        } else if (entry.state == VideoCache.STATE_QUEUED) {
+            info.addView(Ui.label(this, "等待排队缓存中…", 12, Ui.MUTED));
+        } else {
+            TextView meta = Ui.label(this, "缓存失败：" + entry.error, 12, Ui.BAD);
+            meta.setSingleLine(true);
+            meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            info.addView(meta);
+        }
+        card.addView(info, iLp);
+
+        // 右侧操作按钮
+        Runnable playOffline = () -> {
+            List<VideoCache.Entry> seriesList = vc.listCompletedForSeries(entry.seriesTitle);
+            List<Catalog.Item> playlist = new ArrayList<>();
+            int startIdx = 0;
+            for (int i = 0; i < seriesList.size(); i++) {
+                VideoCache.Entry se = seriesList.get(i);
+                playlist.add(se.toCatalogItem());
+                if (se.url.equals(entry.url)) startIdx = i;
+            }
+            if (playlist.isEmpty()) playlist.add(entry.toCatalogItem());
+            Playback.open(this, playlist, startIdx);
+        };
+
+        Runnable confirmDelete = () -> UiDialog.confirm(this, "删除该离线缓存？",
+                titleText + "\n删除后可释放 " + VideoCache.formatBytes(entry.bytesDownloaded) + " 空间。",
+                "取消", "删除", () -> {
+                    vc.delete(entry.url);
+                    Ui.toast(this, "已删除缓存");
+                });
+
+        if (entry.state == VideoCache.STATE_DONE) {
+            card.setOnClickListener(v -> playOffline.run());
+            card.setOnLongClickListener(v -> { confirmDelete.run(); return true; });
+            Button delBtn = Ui.outline(this, "删除", confirmDelete);
+            delBtn.setMinWidth(Ui.dp(this, 58));
+            delBtn.setMinHeight(Ui.dp(this, 34));
+            delBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+            card.addView(delBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 34)));
+        } else if (entry.state == VideoCache.STATE_DOWNLOADING || entry.state == VideoCache.STATE_QUEUED) {
+            card.setOnClickListener(v -> {
+                vc.cancel(entry.url);
+                Ui.toast(this, "已取消缓存");
+            });
+            Button cancelBtn = Ui.outline(this, "取消", () -> {
+                vc.cancel(entry.url);
+                Ui.toast(this, "已取消缓存");
+            });
+            cancelBtn.setMinWidth(Ui.dp(this, 58));
+            cancelBtn.setMinHeight(Ui.dp(this, 34));
+            cancelBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+            card.addView(cancelBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 34)));
+        } else {
+            card.setOnClickListener(v -> confirmDelete.run());
+            Button delBtn = Ui.outline(this, "移除", () -> vc.delete(entry.url));
+            delBtn.setMinWidth(Ui.dp(this, 58));
+            delBtn.setMinHeight(Ui.dp(this, 34));
+            delBtn.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+            card.addView(delBtn, new LinearLayout.LayoutParams(-2, Ui.dp(this, 34)));
+        }
+
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, Ui.dp(this, 8));
+        card.setLayoutParams(lp);
+        return card;
     }
 
     // ================= 应用内检查更新与下载安装（GitHub update.json） =================
@@ -1233,7 +1854,13 @@ public final class MainActivity extends Activity {
                         for (String type : new String[]{"movie", "tv"})
                             for (String tag : new String[]{"热门", "最新", "经典", "豆瓣高分", "华语", "欧美", "动画", "国产剧", "美剧", "韩剧", "日剧", "综艺", "纪录片"})
                                 store.remove(Discover.key(type, tag));
-                        home();
+                        Ui.toast(this, "首页片单来源已更新");
+                        if ("settings".equals(page)) {
+                            restoring = true;
+                            try { settings(); } finally { restoring = false; }
+                        } else {
+                            home();
+                        }
                     } catch (Exception e) { Ui.message(this, error(e)); }
                 });
     }
@@ -1268,8 +1895,10 @@ public final class MainActivity extends Activity {
         String selected;
         if (next.equals("live")) selected = "live";
         else if (next.equals("search")) selected = "search";
+        else if (next.equals("offline")) selected = "offline";
+        else if (next.equals("settings")) selected = "settings";
         else if (next.equals("catalog:movie")) selected = "movie";
-        else if (next.equals("catalog:tv")) selected = Ui.tv(this) ? "tv" : "movie";
+        else if (next.equals("catalog:tv")) selected = "tv";
         else if (next.equals("home")) selected = "home";
         else selected = "my";
 
@@ -1278,10 +1907,36 @@ public final class MainActivity extends Activity {
             nav.getValue().setNextFocusRightId(View.NO_ID);
         }
 
+        // 同步手机端折叠抽屉与顶栏状态（TV 端不触发）
         boolean primary = isPrimary(next);
-        if (headerView != null) headerView.setVisibility(primary ? View.GONE : View.VISIBLE);
-        if (pageTitle != null) pageTitle.setText(primary ? "" : titleFor(next));
-        if (backButton != null) backButton.setVisibility(primary ? View.GONE : View.VISIBLE);
+        if (!Ui.tv(this)) {
+            if (phoneTopTitle != null) phoneTopTitle.setText(primary ? titleFor(next) : titleFor(next));
+            if (phoneMenuBtn != null) {
+                int sz = Ui.dp(this, 20);
+                NavIcon ic = new NavIcon(primary ? "menu" : "back", sz, Ui.TEXT);
+                ic.setBounds(0, 0, sz, sz);
+                phoneMenuBtn.setCompoundDrawables(ic, null, null, null);
+                phoneMenuBtn.setContentDescription(primary ? "打开导航菜单" : "返回上一页");
+            }
+            if (phoneSearchBtn != null) phoneSearchBtn.setVisibility("search".equals(next) ? View.GONE : View.VISIBLE);
+            for (Map.Entry<String, LinearLayout> entry : phoneDrawerRows.entrySet()) {
+                boolean active = entry.getKey().equals(selected);
+                entry.getValue().setBackground(active ? Ui.rounded(this, Ui.ACCENT_SOFT, 0, 0, 10) : null);
+                NavIcon ic = phoneDrawerIcons.get(entry.getKey());
+                if (ic != null) ic.setColor(active ? Ui.ACCENT_LIGHT : Ui.MUTED);
+                TextView lbl = phoneDrawerLabels.get(entry.getKey());
+                if (lbl != null) {
+                    lbl.setTextColor(active ? Ui.ACCENT_LIGHT : Ui.TEXT);
+                    lbl.setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                }
+            }
+            if (headerView != null) headerView.setVisibility(View.GONE);
+        } else {
+            if (headerView != null) headerView.setVisibility(primary ? View.GONE : View.VISIBLE);
+            if (pageTitle != null) pageTitle.setText(primary ? "" : titleFor(next));
+            if (backButton != null) backButton.setVisibility(primary ? View.GONE : View.VISIBLE);
+        }
+        if (!"offline".equals(next)) offlineRefreshHook = null;
         content.post(this::restoreSnapshot);
     }
 
@@ -1291,7 +1946,9 @@ public final class MainActivity extends Activity {
         if (key.startsWith("catalog:")) return "电影片库";
         if (key.equals("live")) return "电视直播";
         if (key.equals("search")) return "全源搜索";
-        if (key.equals("my")) return "我的放映厅";
+        if (key.equals("offline")) return "离线缓存";
+        if (key.equals("settings")) return "基础设置";
+        if (key.equals("my")) return "我的";
         if (key.equals("favorites")) return "我的收藏";
         if (key.equals("history")) return "观看记录";
         if (key.equals("sources")) return "源管理";
@@ -2118,22 +2775,18 @@ public final class MainActivity extends Activity {
     }
 
     private void about() {
-        String mode = Ui.uiMode(this);
-        String modeLabel = "tv".equals(mode) ? "强制 TV 大屏模式"
-                : ("phone".equals(mode) ? "强制手机模式" : ("自动检测（当前：" + (Ui.tv(this) ? "TV 模式" : "手机模式") + "）"));
         LinearLayout body = Ui.column(this);
         body.addView(Ui.label(this,
                 "彬tv v" + BuildConfig.VERSION_NAME + "（Build " + BuildConfig.VERSION_CODE + "）\n"
                         + "面向 Android TV 原生体验的免费在线视频聚合搜索与观看平台\n\n"
-                        + "当前界面模式：" + modeLabel + "\n"
-                        + "（如手机固件魔改的盒子被识别为手机端，可点下方「界面模式」强制切到 TV 模式）\n\n"
                         + "隐私与本地存储：\n"
-                        + "• 源配置、收藏、观看记录与续播进度全部保存在设备本地\n"
-                        + "• 无账号、无广告、无遥测\n\n"
+                        + "• 源配置、收藏、观看记录、续播进度与离线缓存全部保存在设备本地\n"
+                        + "• 无账号、无广告、无遥测\n"
+                        + "• 界面模式切换与离线缓存开关请前往「我的 → 设置」调整\n\n"
                         + "开源许可：\n"
                         + "基于 LibreSpark/LibreTV 与 wangshaojie/LibreTV-App 衍生开发，遵循 AGPL-3.0-or-later 协议。",
                 14, Ui.MUTED));
-        UiDialog.custom(this, "关于 彬tv 与开源许可", body, "界面模式", this::pickUiMode);
+        UiDialog.custom(this, "关于 彬tv 与开源许可", body, null, null);
     }
 
     private void pickUiMode() {
@@ -2170,6 +2823,7 @@ public final class MainActivity extends Activity {
             AppUpdater.launchInstall(this, apk);
         }
         channelHealth = store.object("channel-health");
+        syncCacheMenuVisibility();
         // 注意：搜索页绝不在 onResume 重建，防止从详情页回来丢掉搜索词与结果！
         if (page.equals("favorites") || page.equals("history")) {
             restoring = true;
@@ -2180,6 +2834,11 @@ public final class MainActivity extends Activity {
         } else if (page.equals("my")) {
             restoring = true;
             try { mine(); } finally { restoring = false; }
+        } else if (page.equals("settings")) {
+            restoring = true;
+            try { settings(); } finally { restoring = false; }
+        } else if (page.equals("offline")) {
+            if (offlineRefreshHook != null) offlineRefreshHook.run();
         } else if (page.equals("live")) filter();
         else if (page.equals("home")) {
             int f = store.array("favorites").length(), h = store.array("history").length();
@@ -2199,6 +2858,8 @@ public final class MainActivity extends Activity {
             restoreGroup = saved.getString("group", "");
             live();
         } else if (next.equals("sources")) sources();
+        else if (next.equals("offline")) offlineCache();
+        else if (next.equals("settings")) settings();
         else if (next.equals("my")) mine();
         else if (next.equals("history") || next.equals("favorites")) saved(next);
         else if (next.startsWith("catalog")) browsePrimary(
@@ -2224,7 +2885,11 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
-        // 1. 二级页面（我的收藏 / 观看记录 / 源管理）：优先弹出真实来源页，保底回到「我的」，绝不越级退回首页
+        if (phoneDrawerOpen) {
+            closePhoneDrawer();
+            return;
+        }
+        // 1. 二级页面（我的收藏 / 观看记录 / 源管理 / 基础设置）：优先弹出真实来源页，保底回到「我的」，绝不越级退回首页
         if (!isPrimary(page)) {
             goBack();
             return;
@@ -2245,6 +2910,8 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        offlineRefreshHook = null;
+        VideoCache.get(this).removeListener(cacheListener);
         clockHandler.removeCallbacks(clockTick);
         if (searchView != null) searchView.release();
         generation++;
