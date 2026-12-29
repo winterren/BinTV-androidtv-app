@@ -802,10 +802,11 @@ public final class DetailActivity extends Activity {
         final Runnable refreshRows = () -> {
             long used = vc.totalUsedBytes();
             long limit = vc.limitBytes();
+            int effMb = vc.effectiveLimitMb();
             long remain = Math.max(0, limit - used);
             long freeBytes = vc.deviceUsableBytes();
             quotaText.setText("缓存已用 " + VideoCache.formatBytes(used) + " / 上限 "
-                    + VideoCache.formatLimitMb(store.cacheLimitMb())
+                    + VideoCache.formatLimitMb(effMb)
                     + "（额度剩余 " + VideoCache.formatBytes(remain) + "）");
             deviceFreeView.setText("设备剩余可用存储：" + VideoCache.formatBytes(freeBytes)
                     + (freeBytes < 1024L * 1024L * 1024L ? "（剩余空间较少）" : ""));

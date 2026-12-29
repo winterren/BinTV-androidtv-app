@@ -84,4 +84,24 @@ public class VideoCacheTest {
         assertEquals(-1, VideoCache.parseLimitGbToMb("9999"));
         assertEquals(-1, VideoCache.parseLimitGbToMb("abc"));
     }
+
+    @Test
+    public void deviceStorageAwareMaxAndRecommendedDefaults() {
+        long gb = 1024L * 1024L * 1024L;
+        // 低于 1 GB：不建议开启
+        assertTrue(VideoCache.isStorageTooLowToEnable((long) (0.8 * gb)));
+        assertFalse(VideoCache.isStorageTooLowToEnable(2 * gb));
+
+        // 仅剩 2 GB：默认推荐 1.0 GB，允许最大上限 1.5 GB（严格小于设备剩余空间）
+        assertEquals(1536, VideoCache.maxAllowedLimitMb(2 * gb, 0));
+        assertEquals(1024, VideoCache.recommendedDefaultLimitMb(2 * gb, 0));
+
+        // 空间充裕（10 GB）：默认推荐 2.5 GB，最大上限 9.5 GB
+        assertEquals(9728, VideoCache.maxAllowedLimitMb(10 * gb, 0));
+        assertEquals(2560, VideoCache.recommendedDefaultLimitMb(10 * gb, 0));
+
+        // 极端低空间（400 MB）：允许上限为 0，禁止开启
+        assertEquals(0, VideoCache.maxAllowedLimitMb(400L * 1024L * 1024L, 0));
+        assertEquals(0, VideoCache.recommendedDefaultLimitMb(400L * 1024L * 1024L, 0));
+    }
 }

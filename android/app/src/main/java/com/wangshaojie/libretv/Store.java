@@ -44,6 +44,7 @@ public final class Store {
     public boolean cacheModeEnabled(){return prefs.getBoolean("cache-mode-enabled",false);}
     public void setCacheModeEnabled(boolean enabled){prefs.edit().putBoolean("cache-mode-enabled",enabled).apply();}
     public int cacheLimitMb(){int v=prefs.getInt("cache-limit-mb",DEFAULT_CACHE_LIMIT_MB);return Math.max(MIN_CACHE_LIMIT_MB,Math.min(v,MAX_CACHE_LIMIT_MB));}
+    public boolean hasCustomCacheLimit(){return prefs.contains("cache-limit-mb");}
     public void setCacheLimitMb(int mb){prefs.edit().putInt("cache-limit-mb",Math.max(MIN_CACHE_LIMIT_MB,Math.min(mb,MAX_CACHE_LIMIT_MB))).apply();}
     public long cacheLimitBytes(){return (long)cacheLimitMb()*1024L*1024L;}
     public float defaultPlaybackSpeed(){float s=prefs.getFloat("default-playback-speed",1f);return (s>=0.5f&&s<=3f)?s:1f;}

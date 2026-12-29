@@ -1,16 +1,16 @@
 {
-  "versionCode": 47,
-  "versionName": "2.4.3-tv",
-  "tag": "v2.4.3",
-  "apkName": "BinTV-v2.4.3-tv-universal.apk",
-  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.3/BinTV-v2.4.3-tv-universal.apk",
-  "sha256": "d67af4b816daa3fd1f3b12a2ac2ae164f4228b03185797f0dd32bd87254d6ab9",
-  "sizeBytes": 4344971,
+  "versionCode": 48,
+  "versionName": "2.4.4-tv",
+  "tag": "v2.4.4",
+  "apkName": "BinTV-v2.4.4-tv-universal.apk",
+  "apkUrl": "https://github.com/winterren/BinTV-androidtv-app/releases/download/v2.4.4/BinTV-v2.4.4-tv-universal.apk",
+  "sha256": "411d256fd56bdf5c615c6e6200ad8779aef96539d267a7275c8994c109691a86",
+  "sizeBytes": 4346449,
   "publishedAt": "2026-12-30",
   "notes": [
-    "设置页开关状态配色优化：启用项（如自动连播、离线缓存开启）显示翠绿，禁用项显示柔和红，状态一目了然",
-    "缓存设置、容量上限输入、离线缓存管理页与详情页「缓存剧集」下载界面全面展示当前设备剩余可用存储空间，并在空间不足时提前高亮提醒",
-    "离线缓存容量上限支持自由输入任意数字（0.1 ~ 512 GB，支持小数，默认 2.5 GB）",
-    "独立包名 com.winterren.bintv + v1/v2/v3 完整签名，避免与上游包名冲突触发手机安全检测误报"
+    "修复 TV 端「基础设置 / 源管理」等二级页面下滑时顶部标题文字焊死屏幕并遮挡内容的问题，标题现随页面自然滚走",
+    "离线缓存上限严格校验小于设备当前剩余可用空间（自动预留 0.5 GB 系统安全空间）",
+    "设备剩余空间低于 1 GB 时提醒不建议开启离线缓存；空间偏紧（如仅剩 2 GB）时自动按剩余空间下调默认上限（如默认 1 GB）",
+    "设置页开关采用启用绿 / 禁用红配色，全链路实时展示当前设备剩余存储容量"
   ]
 }

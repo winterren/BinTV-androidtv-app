@@ -1023,6 +1023,7 @@ public final class MainActivity extends Activity {
                 : ("当前 v" + BuildConfig.VERSION_NAME + " · 检查 GitHub 新版");
         boolean cacheOn = store.cacheModeEnabled();
         VideoCache vc = VideoCache.get(this);
+        int effLimitMb = vc.effectiveLimitMb();
         int cachedDone = vc.completedCount();
         int cachedActive = vc.activeCount();
         String cacheBadge = cachedActive > 0 ? ("下载中 " + cachedActive) : (cachedDone > 0 ? (cachedDone + " 集") : "");
@@ -1033,7 +1034,7 @@ public final class MainActivity extends Activity {
                 {"probe", "probe", "批量测活", "并发检测全部源或直播通道", ""},
                 {"transfer", "transfer", "配置导入 / 导出", "备份或迁移源、收藏与记录", ""},
                 cacheOn
-                        ? new Object[]{"offline", "download", "离线缓存", "已用 " + VideoCache.formatBytes(vc.totalUsedBytes()) + " / 上限 " + VideoCache.formatLimitMb(store.cacheLimitMb()), cacheBadge}
+                        ? new Object[]{"offline", "download", "离线缓存", "已用 " + VideoCache.formatBytes(vc.totalUsedBytes()) + " / 上限 " + VideoCache.formatLimitMb(effLimitMb > 0 ? effLimitMb : store.cacheLimitMb()), cacheBadge}
                         : new Object[]{"cache", "trash", "清理缓存", "清除片单推荐与封面缓存", ""},
                 {"settings", "settings", "设置", "界面模式、播放偏好与离线缓存", cacheOn ? "缓存已开" : ""},
                 {"update", "update", "检查更新", updateSub, hasNewUpdate ? "有新版" : ""},
@@ -1273,6 +1274,22 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /**
+     * TV 端二级页面随内容自然滚走的紧凑标题行（放在 ScrollView 内部，绝不焊死在屏幕顶部遮挡或穿透内容）。
+     */
+    private LinearLayout tvSubHeader(String title) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(0, Ui.dp(this, 2), Ui.dp(this, 86), Ui.dp(this, 10));
+        Button back = Ui.icon(this, "back", "返回上一页", this::goBack);
+        row.addView(back);
+        TextView heading = Ui.heading(this, title);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
+        hLp.setMargins(Ui.dp(this, 4), 0, 0, 0);
+        row.addView(heading, hLp);
+        return row;
+    }
+
     // ================= 基础设置页（界面模式 / 播放偏好 / 离线缓存模式与上限） =================
 
     private void settings() {
@@ -1286,16 +1303,22 @@ public final class MainActivity extends Activity {
         mainScroll = Ui.scroll(this, body);
         content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        if (tv) body.addView(tvSubHeader("基础设置"));
+
         String mode = Ui.uiMode(this);
         String modeLabel = "tv".equals(mode) ? "强制 TV 大屏模式"
                 : ("phone".equals(mode) ? "强制手机模式" : ("自动检测（" + (tv ? "TV" : "手机") + "）"));
         boolean cmsOnly = store.object("preferences").optString("discover", "douban").equals("cms");
         boolean cacheOn = store.cacheModeEnabled();
-        int limitMb = store.cacheLimitMb();
         VideoCache vc = VideoCache.get(this);
         long usedBytes = vc.totalUsedBytes();
-
-        long freeBytes = getFilesDir().getUsableSpace();
+        long freeBytes = vc.deviceUsableBytes();
+        int maxAllowedMb = VideoCache.maxAllowedLimitMb(freeBytes, usedBytes);
+        int recDefaultMb = VideoCache.recommendedDefaultLimitMb(freeBytes, usedBytes);
+        int displayLimitMb = cacheOn
+                ? (vc.effectiveLimitMb() > 0 ? vc.effectiveLimitMb() : store.cacheLimitMb())
+                : (store.hasCustomCacheLimit() ? Math.min(store.cacheLimitMb(), Math.max(Store.MIN_CACHE_LIMIT_MB, maxAllowedMb)) : (recDefaultMb > 0 ? recDefaultMb : store.cacheLimitMb()));
+        boolean lowStorage = VideoCache.isStorageTooLowToEnable(freeBytes);
         final View[] firstRow = {null};
 
         // 1. 界面与浏览
@@ -1325,26 +1348,30 @@ public final class MainActivity extends Activity {
                     try { settings(); } finally { restoring = false; }
                 }));
 
-        // 2. 离线缓存（默认关闭，默认上限 2.5 GB）
+        // 2. 离线缓存（默认关闭，按设备剩余空间自适应上限）
         body.addView(Ui.gap(this, 10));
-        body.addView(Ui.sectionTag(this, "download", "离线缓存（设备剩余可用 " + VideoCache.formatBytes(freeBytes) + "）"));
+        body.addView(Ui.sectionTag(this, "download",
+                "离线缓存（设备剩余可用 " + VideoCache.formatBytes(freeBytes) + (lowStorage ? " · 空间偏低不建议开启" : "") + "）"));
         body.addView(Ui.gap(this, 8));
 
+        String cacheToggleSub = lowStorage
+                ? ("当前设备剩余仅 " + VideoCache.formatBytes(freeBytes) + "（低于 1 GB），不建议开启离线缓存")
+                : "开启后可在详情页查看剧集大小并下载到本地，断网也能离线观看";
         body.addView(settingRow("download", "开启离线缓存模式",
-                "开启后可在详情页查看剧集大小并下载到本地，断网也能离线观看",
-                cacheOn ? "已开启" : "已关闭", cacheOn ? 1 : -1, () -> {
-                    boolean next = !store.cacheModeEnabled();
-                    store.setCacheModeEnabled(next);
-                    syncCacheMenuVisibility();
-                    Ui.toast(this, next ? "已开启离线缓存模式，菜单中已显示「离线缓存」" : "已关闭离线缓存模式");
-                    restoring = true;
-                    try { settings(); } finally { restoring = false; }
-                }));
+                cacheToggleSub,
+                cacheOn ? "已开启" : "已关闭", cacheOn ? 1 : -1, this::toggleCacheMode));
 
+        String limitSub = maxAllowedMb < Store.MIN_CACHE_LIMIT_MB
+                ? ("设备剩余存储仅 " + VideoCache.formatBytes(freeBytes) + "，空间不足无法分配缓存额度")
+                : ("缓存已用 " + VideoCache.formatBytes(usedBytes)
+                        + " / 上限 " + VideoCache.formatLimitMb(displayLimitMb)
+                        + "  ·  本设备最大可设 " + VideoCache.formatLimitMb(maxAllowedMb)
+                        + "（已预留 0.5 GB 系统空间）");
         body.addView(settingRow("sources", "离线缓存容量上限",
-                "缓存已用 " + VideoCache.formatBytes(usedBytes) + " / 上限 " + VideoCache.formatLimitMb(limitMb)
-                        + "  ·  设备剩余可用 " + VideoCache.formatBytes(freeBytes),
-                VideoCache.formatLimitMb(limitMb), 0, this::pickCacheLimit));
+                limitSub,
+                maxAllowedMb < Store.MIN_CACHE_LIMIT_MB ? "空间不足" : VideoCache.formatLimitMb(displayLimitMb),
+                maxAllowedMb < Store.MIN_CACHE_LIMIT_MB ? -1 : 0,
+                this::pickCacheLimit));
 
         if (cacheOn || !vc.listAll().isEmpty()) {
             body.addView(settingRow("download", "管理离线缓存",
@@ -1368,7 +1395,52 @@ public final class MainActivity extends Activity {
             final View target = firstRow[0];
             content.post(() -> { if (!isFinishing() && !isDestroyed()) target.requestFocus(); });
         }
-        status.setText("设置保存在设备本地 · 离线缓存默认关闭，上限 2.5 GB");
+        status.setText("设置保存在设备本地 · 离线缓存默认关闭，上限严格小于设备剩余空间");
+    }
+
+    private void toggleCacheMode() {
+        if (store.cacheModeEnabled()) {
+            store.setCacheModeEnabled(false);
+            syncCacheMenuVisibility();
+            Ui.toast(this, "已关闭离线缓存模式");
+            restoring = true;
+            try { settings(); } finally { restoring = false; }
+            return;
+        }
+        VideoCache vc = VideoCache.get(this);
+        long freeBytes = vc.deviceUsableBytes();
+        long usedBytes = vc.totalUsedBytes();
+        int maxAllowedMb = VideoCache.maxAllowedLimitMb(freeBytes, usedBytes);
+        int recMb = VideoCache.recommendedDefaultLimitMb(freeBytes, usedBytes);
+
+        if (maxAllowedMb < Store.MIN_CACHE_LIMIT_MB || recMb < Store.MIN_CACHE_LIMIT_MB) {
+            UiDialog.message(this, "设备存储空间不足",
+                    "当前设备剩余可用存储仅 " + VideoCache.formatBytes(freeBytes)
+                            + "（低于 1 GB，需至少预留 0.5 GB 系统安全空间），无法开启离线缓存。请先清理设备空间后再试。");
+            return;
+        }
+        if (VideoCache.isStorageTooLowToEnable(freeBytes)) {
+            UiDialog.confirm(this, "不建议开启离线缓存",
+                    "当前设备剩余可用存储仅 " + VideoCache.formatBytes(freeBytes)
+                            + "（低于 1 GB），不建议开启离线缓存，以免导致设备存储告急或卡顿。\n\n若仍需开启，系统将自动把缓存上限设为 "
+                            + VideoCache.formatLimitMb(recMb) + "。",
+                    "保持关闭", "仍要开启", () -> enableCacheModeWithBudget(recMb, maxAllowedMb), false);
+            return;
+        }
+        enableCacheModeWithBudget(recMb, maxAllowedMb);
+    }
+
+    private void enableCacheModeWithBudget(int recMb, int maxAllowedMb) {
+        int chosenMb = store.hasCustomCacheLimit()
+                ? Math.min(store.cacheLimitMb(), maxAllowedMb)
+                : recMb;
+        if (chosenMb < Store.MIN_CACHE_LIMIT_MB) chosenMb = recMb;
+        store.setCacheLimitMb(chosenMb);
+        store.setCacheModeEnabled(true);
+        syncCacheMenuVisibility();
+        Ui.toast(this, "已开启离线缓存模式（当前上限 " + VideoCache.formatLimitMb(chosenMb) + "）");
+        restoring = true;
+        try { settings(); } finally { restoring = false; }
     }
 
     /**
@@ -1451,18 +1523,29 @@ public final class MainActivity extends Activity {
     }
 
     private void pickCacheLimit() {
-        int curMb = store.cacheLimitMb();
-        long usedBytes = VideoCache.get(this).totalUsedBytes();
-        long freeBytes = getFilesDir().getUsableSpace();
+        VideoCache vc = VideoCache.get(this);
+        long usedBytes = vc.totalUsedBytes();
+        long freeBytes = vc.deviceUsableBytes();
+        int maxAllowedMb = VideoCache.maxAllowedLimitMb(freeBytes, usedBytes);
+        if (maxAllowedMb < Store.MIN_CACHE_LIMIT_MB) {
+            UiDialog.message(this, "设备剩余空间不足",
+                    "当前设备剩余可用存储仅 " + VideoCache.formatBytes(freeBytes)
+                            + "（需至少预留 0.5 GB 系统安全空间），暂无法设置缓存上限。请先清理设备空间。");
+            return;
+        }
+        int recDefaultMb = VideoCache.recommendedDefaultLimitMb(freeBytes, usedBytes);
+        int curMb = store.hasCustomCacheLimit()
+                ? Math.min(store.cacheLimitMb(), maxAllowedMb)
+                : Math.min(recDefaultMb, maxAllowedMb);
 
         LinearLayout box = Ui.column(this);
         box.addView(Ui.label(this,
-                "当前已用 " + VideoCache.formatBytes(usedBytes) + "  ·  设备剩余可用 " + VideoCache.formatBytes(freeBytes),
+                "缓存已用 " + VideoCache.formatBytes(usedBytes) + "  ·  设备剩余可用 " + VideoCache.formatBytes(freeBytes),
                 12, Ui.MUTED));
         box.addView(Ui.gap(this, 10));
 
         LinearLayout inputRow = Ui.row(this);
-        final EditText input = Ui.input(this, "输入容量（如 2.5）");
+        final EditText input = Ui.input(this, "输入容量（如 " + VideoCache.formatLimitGbInput(recDefaultMb) + "）");
         input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
         input.setText(VideoCache.formatLimitGbInput(curMb));
         input.setSelection(input.getText().length());
@@ -1475,35 +1558,42 @@ public final class MainActivity extends Activity {
         inputRow.addView(unit, uLp);
         box.addView(inputRow);
         box.addView(Ui.gap(this, 6));
-        box.addView(Ui.label(this, "可自由输入任意数字（范围 0.1 ~ 512 GB，支持小数，默认 2.5 GB）", 12, Ui.FAINT));
+        box.addView(Ui.label(this,
+                "本设备可设上限：0.1 ~ " + VideoCache.formatLimitGbInput(maxAllowedMb)
+                        + " GB（严格小于设备剩余空间，已预留 0.5 GB 系统安全空间）",
+                12, Ui.FAINT));
         box.addView(Ui.gap(this, 10));
 
-        // 快捷填入参考（仍可在上方自由修改为任意数字）
+        // 仅展示不超过本设备最大允许上限的快捷填入胶囊
         LinearLayout quickRow = Ui.row(this);
-        for (String preset : new String[]{"1", "2.5", "5", "10"}) {
-            Button chip = Ui.chipOutline(this, preset + " GB", false, () -> {
-                input.setText(preset);
+        int[] presetMbs = {512, 1024, 2560, 5120, 10240};
+        for (int pMb : presetMbs) {
+            if (pMb > maxAllowedMb) continue;
+            final String valStr = VideoCache.formatLimitGbInput(pMb);
+            Button chip = Ui.chipOutline(this, valStr + " GB", false, () -> {
+                input.setText(valStr);
                 input.setSelection(input.getText().length());
             });
             quickRow.addView(chip);
         }
-        box.addView(Ui.hScroll(this, quickRow), new LinearLayout.LayoutParams(-1, -2));
+        if (quickRow.getChildCount() > 0) {
+            box.addView(Ui.hScroll(this, quickRow), new LinearLayout.LayoutParams(-1, -2));
+        }
 
         UiDialog.form(this, "设置离线缓存容量上限", box, null, null, "取消", "保存", input, false, () -> {
             String raw = input.getText().toString();
             int nextMb = VideoCache.parseLimitGbToMb(raw);
             if (nextMb <= 0) {
-                Ui.toast(this, "请输入 0.1 ~ 512 之间的有效数字（单位 GB）");
+                Ui.toast(this, "请输入 0.1 ~ " + VideoCache.formatLimitGbInput(maxAllowedMb) + " 之间的有效数字（单位 GB）");
+                return false;
+            }
+            if (nextMb > maxAllowedMb) {
+                Ui.toast(this, "上限不能大于本设备最大可用额度 " + VideoCache.formatLimitMb(maxAllowedMb)
+                        + "（设备剩余 " + VideoCache.formatBytes(freeBytes) + "，需预留 0.5 GB 系统空间）");
                 return false;
             }
             store.setCacheLimitMb(nextMb);
-            long newLimitBytes = (long) nextMb * 1024L * 1024L;
-            if (newLimitBytes > usedBytes + freeBytes) {
-                Ui.toast(this, "已设为 " + VideoCache.formatLimitMb(nextMb)
-                        + "（注意：高于设备当前剩余可用 " + VideoCache.formatBytes(freeBytes) + "）");
-            } else {
-                Ui.toast(this, "离线缓存上限已设为 " + VideoCache.formatLimitMb(nextMb));
-            }
+            Ui.toast(this, "离线缓存上限已设为 " + VideoCache.formatLimitMb(nextMb));
             if ("settings".equals(page)) {
                 restoring = true;
                 try { settings(); } finally { restoring = false; }
@@ -1583,12 +1673,13 @@ public final class MainActivity extends Activity {
             if (!"offline".equals(page) || isFinishing() || isDestroyed()) return;
             long used = vc.totalUsedBytes();
             long limit = vc.limitBytes();
+            int effMb = vc.effectiveLimitMb();
             long remain = Math.max(0, limit - used);
             long freeBytes = vc.deviceUsableBytes();
             int doneCnt = vc.completedCount();
             int activeCnt = vc.activeCount();
             quotaTitle.setText("缓存已用 " + VideoCache.formatBytes(used)
-                    + " / 上限 " + VideoCache.formatLimitMb(store.cacheLimitMb())
+                    + " / 上限 " + VideoCache.formatLimitMb(effMb)
                     + "（额度剩余 " + VideoCache.formatBytes(remain) + "）  ·  已缓存 " + doneCnt + " 集"
                     + (activeCnt > 0 ? (" · 下载中 " + activeCnt) : ""));
             deviceFreeText.setText("当前设备剩余可用存储：" + VideoCache.formatBytes(freeBytes)
@@ -1962,7 +2053,7 @@ public final class MainActivity extends Activity {
         if (next.equals("live")) selected = "live";
         else if (next.equals("search")) selected = "search";
         else if (next.equals("offline")) selected = "offline";
-        else if (next.equals("settings")) selected = "settings";
+        else if (next.equals("settings")) selected = Ui.tv(this) ? "my" : "settings";
         else if (next.equals("catalog:movie")) selected = "movie";
         else if (next.equals("catalog:tv")) selected = "tv";
         else if (next.equals("home")) selected = "home";
@@ -1973,10 +2064,12 @@ public final class MainActivity extends Activity {
             nav.getValue().setNextFocusRightId(View.NO_ID);
         }
 
-        // 同步手机端折叠抽屉与顶栏状态（TV 端不触发）
+        // 统一隐藏外部固定 headerView，杜绝任何页面下滑时标题文字「焊死在屏幕上」并穿透内容！
+        // TV 端二级页面标题放在各自滚动内容内部随列表自然滚走；手机端统一由顶部不透明 AppBar 承担。
         boolean primary = isPrimary(next);
+        if (headerView != null) headerView.setVisibility(View.GONE);
         if (!Ui.tv(this)) {
-            if (phoneTopTitle != null) phoneTopTitle.setText(primary ? titleFor(next) : titleFor(next));
+            if (phoneTopTitle != null) phoneTopTitle.setText(titleFor(next));
             if (phoneMenuBtn != null) {
                 int sz = Ui.dp(this, 20);
                 NavIcon ic = new NavIcon(primary ? "menu" : "back", sz, Ui.TEXT);
@@ -1996,11 +2089,6 @@ public final class MainActivity extends Activity {
                     lbl.setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
                 }
             }
-            if (headerView != null) headerView.setVisibility(View.GONE);
-        } else {
-            if (headerView != null) headerView.setVisibility(primary ? View.GONE : View.VISIBLE);
-            if (pageTitle != null) pageTitle.setText(primary ? "" : titleFor(next));
-            if (backButton != null) backButton.setVisibility(primary ? View.GONE : View.VISIBLE);
         }
         if (!"offline".equals(next)) offlineRefreshHook = null;
         content.post(this::restoreSnapshot);
@@ -2348,6 +2436,15 @@ public final class MainActivity extends Activity {
         pushBack();
         reset(key);
         LinearLayout head = Ui.row(this);
+        head.setBackgroundColor(Ui.BG);
+        if (Ui.tv(this)) {
+            head.setPadding(0, 0, Ui.dp(this, 86), Ui.dp(this, 8));
+            head.addView(Ui.icon(this, "back", "返回上一页", this::goBack));
+            TextView titleV = Ui.heading(this, key.equals("history") ? "观看记录" : "我的收藏");
+            LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(-2, -2);
+            tLp.setMargins(Ui.dp(this, 4), 0, Ui.dp(this, 14), 0);
+            head.addView(titleV, tLp);
+        }
         head.addView(Ui.label(this, key.equals("history") ? "长按确定键或按菜单键可单条删除记录" : "长按确定键或按菜单键可移出收藏", 13, Ui.MUTED), new LinearLayout.LayoutParams(0, -2, 1));
         items.addAll(store.items(key));
         if (key.equals("history") && !items.isEmpty()) head.addView(Ui.outline(this, "清空记录", this::confirmClearHistory));
@@ -2548,17 +2645,26 @@ public final class MainActivity extends Activity {
         tools.addView(Ui.soft(this, "导入导出", this::transfer));
         tools.addView(Ui.soft(this, "官方清单", () -> syncOfficialSources(true)));
 
+        // BT 风格 2 列紧凑大屏网格（标题与筛选工具栏放入滚动容器内，下滑自然滚走不焊死屏幕）
+        LinearLayout body = Ui.column(this);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 12));
+        mainScroll = Ui.scroll(this, body);
+        content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
         if (tv) {
+            body.addView(tvSubHeader("源管理"));
             topBar.addView(filters, new LinearLayout.LayoutParams(0, -2, 1));
             topBar.addView(tools);
-            content.addView(topBar);
+            body.addView(topBar);
         } else {
             HorizontalScrollView fScroll = Ui.hScroll(this, filters);
             HorizontalScrollView tScroll = Ui.hScroll(this, tools);
-            content.addView(fScroll);
-            content.addView(tScroll);
+            body.addView(fScroll);
+            body.addView(tScroll);
         }
-        content.addView(Ui.gap(this, 8));
+        body.addView(Ui.gap(this, 8));
 
         // 筛选出当前标签下可见的片源索引
         List<Integer> visibleIndices = new ArrayList<>();
@@ -2570,14 +2676,6 @@ public final class MainActivity extends Activity {
             if ("live".equals(sourceFilter) && !isLive) continue;
             visibleIndices.add(i);
         }
-
-        // BT 风格 2 列紧凑大屏网格（1080p TV 一屏可见 10 个源，方向键流畅切换）
-        LinearLayout body = Ui.column(this);
-        body.setClipChildren(false);
-        body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 12));
-        mainScroll = Ui.scroll(this, body);
-        content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         if (visibleIndices.isEmpty()) {
             LinearLayout empty = Ui.column(this);

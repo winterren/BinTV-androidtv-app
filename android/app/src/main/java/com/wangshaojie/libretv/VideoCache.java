@@ -32,7 +32,8 @@ final class VideoCache {
     static final int STATE_DONE = 2;
     static final int STATE_ERROR = 3;
 
-    private static final long MIN_FREE_HEADROOM_BYTES = 200L * 1024L * 1024L;
+    private static final long MIN_FREE_HEADROOM_BYTES = 512L * 1024L * 1024L; // 至少预留 0.5 GB 系统安全空间
+    static final long LOW_STORAGE_WARN_BYTES = 1024L * 1024L * 1024L;       // 设备剩余低于 1 GB 不建议开启离线缓存
     private static final Pattern URI_ATTR = Pattern.compile("URI=\"([^\"]+)\"");
     private static final Pattern BANDWIDTH_ATTR = Pattern.compile("BANDWIDTH=(\\d+)");
 
@@ -337,7 +338,17 @@ final class VideoCache {
     }
 
     long limitBytes() {
-        return new Store(appContext).cacheLimitBytes();
+        long configured = new Store(appContext).cacheLimitBytes();
+        int maxMb = maxAllowedLimitMb(deviceUsableBytes(), totalUsedBytes());
+        if (maxMb <= 0) return 0L;
+        return Math.min(configured, (long) maxMb * 1024L * 1024L);
+    }
+
+    int effectiveLimitMb() {
+        int configured = new Store(appContext).cacheLimitMb();
+        int maxMb = maxAllowedLimitMb(deviceUsableBytes(), totalUsedBytes());
+        if (maxMb <= 0) return 0;
+        return Math.min(configured, maxMb);
     }
 
     long deviceUsableBytes() {
@@ -432,7 +443,7 @@ final class VideoCache {
         if (usable < MIN_FREE_HEADROOM_BYTES + Math.max(0, estimatedBytes)) {
             return "设备剩余存储空间不足（当前设备仅剩 " + formatBytes(usable)
                     + (estimatedBytes > 0 ? ("，本集约需 " + formatBytes(estimatedBytes)) : "")
-                    + "，需至少预留 200 MB 系统空间）。";
+                    + "，需至少预留 0.5 GB 系统安全空间）。";
         }
 
         Entry e = new Entry();
@@ -1015,6 +1026,41 @@ final class VideoCache {
         if (bytes < 1024L * 1024L) return String.format(Locale.US, "%.0f KB", bytes / 1024.0);
         if (bytes < 1024L * 1024L * 1024L) return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
         return String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024.0 * 1024.0));
+    }
+
+    /** 设备当前剩余空间是否过低（低于 1 GB 不建议开启离线缓存）。 */
+    static boolean isStorageTooLowToEnable(long freeBytes) {
+        return Math.max(0L, freeBytes) < LOW_STORAGE_WARN_BYTES;
+    }
+
+    /**
+     * 计算当前设备允许设置的最大缓存上限（MB）：
+     * 始终严格小于设备可用容量（至少预留 512 MB 系统安全空间）。
+     */
+    static int maxAllowedLimitMb(long freeBytes, long usedBytes) {
+        long totalBudgetBytes = Math.max(0L, freeBytes) + Math.max(0L, usedBytes);
+        long maxBytes = totalBudgetBytes - MIN_FREE_HEADROOM_BYTES;
+        if (maxBytes <= 0) return 0;
+        long mb = maxBytes / (1024L * 1024L);
+        return (int) Math.min(mb, Store.MAX_CACHE_LIMIT_MB);
+    }
+
+    /**
+     * 按设备剩余空间计算推荐的默认缓存上限（MB）：
+     *   - 空间充裕（>= 5 GB 可用）：默认 2.5 GB
+     *   - 空间偏紧（如仅 2 GB 可用）：默认不超过可用空间的一半（2 GB → 1.0 GB），且不超过最大允许上限
+     */
+    static int recommendedDefaultLimitMb(long freeBytes, long usedBytes) {
+        int maxMb = maxAllowedLimitMb(freeBytes, usedBytes);
+        if (maxMb < Store.MIN_CACHE_LIMIT_MB) return 0;
+        long totalAvailMb = (Math.max(0L, freeBytes) + Math.max(0L, usedBytes)) / (1024L * 1024L);
+        int halfMb = (int) Math.min(Integer.MAX_VALUE, totalAvailMb / 2L);
+        int target = Math.min(Store.DEFAULT_CACHE_LIMIT_MB, Math.min(maxMb, halfMb));
+        if (target >= 1024) {
+            // 规整到 0.5 GB 步进（如 2 GB 剩余 → 1.0 GB，3 GB 剩余 → 1.5 GB，5 GB+ → 2.5 GB）
+            target = (target / 512) * 512;
+        }
+        return Math.max(Store.MIN_CACHE_LIMIT_MB, Math.min(target, maxMb));
     }
 
     /** 解析用户输入的 GB 容量字符串（支持小数如 "2.5"、"0.5"、"10"、"3.2GB"），非法返回 -1。 */
